@@ -55,6 +55,13 @@
       font-weight: 750;
     }
     button.danger { color: var(--danger); }
+    .sevenths-row { margin-top: 1rem; }
+    button.sevenths-toggle { min-height: 46px; font-weight: 700; }
+    button.sevenths-toggle[aria-pressed="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #102016;
+    }
     input[type="text"] {
       width: 100%;
       min-height: 46px;
@@ -189,6 +196,10 @@
       <button type="button" data-tab="history" aria-selected="false">Repertório</button>
     </nav>
 
+    <div class="row sevenths-row">
+      <button type="button" class="sevenths-toggle" id="sevenths-toggle" aria-pressed="false">Detectar 7 / m7</button>
+    </div>
+
     <section class="card" id="panel-mic" aria-labelledby="mic-title">
       <h2 id="mic-title">Microfone ao vivo</h2>
       <div class="live-chord" aria-live="polite">
@@ -261,6 +272,13 @@
       "use strict";
 
       var STORAGE_KEY = "acordes-pwa:sessions";
+      var SEVENTHS_KEY = "acordes-pwa:includeSevenths";
+      var includeSevenths = false;
+      try {
+        includeSevenths = localStorage.getItem(SEVENTHS_KEY) === "true";
+      } catch (error) {
+        includeSevenths = false;
+      }
       var activeTab = "mic";
       var currentResult = null;
       var currentSavedId = null;
@@ -304,6 +322,24 @@
           showTab(button.getAttribute("data-tab"));
         });
       });
+
+      function renderSeventhsToggle() {
+        $("sevenths-toggle").setAttribute(
+          "aria-pressed",
+          includeSevenths ? "true" : "false"
+        );
+      }
+
+      $("sevenths-toggle").addEventListener("click", function () {
+        includeSevenths = !includeSevenths;
+        renderSeventhsToggle();
+        try {
+          localStorage.setItem(SEVENTHS_KEY, includeSevenths ? "true" : "false");
+        } catch (error) {
+          // A preferência vale para esta sessão mesmo sem armazenamento.
+        }
+      });
+      renderSeventhsToggle();
 
       function loadSessions() {
         try {
@@ -587,7 +623,8 @@
           dbArray,
           mic.audioCtx.sampleRate,
           mic.analyser.fftSize,
-          -68
+          -68,
+          includeSevenths
         );
         var stable = stabilize(detection);
         var elapsed = micElapsed();
@@ -740,7 +777,7 @@
               await audioCtx.close();
               audioCtx = null;
               var title = file.name.replace(/\.[^.]+$/, "") || "Arquivo de áudio";
-              var result = Chords.analyzeAudioBuffer(audioBuffer, title);
+              var result = Chords.analyzeAudioBuffer(audioBuffer, title, includeSevenths);
               setResult(result, null);
               status.textContent = result.segments.length
                 ? "Análise pronta: " + result.segments.length + " segmentos."

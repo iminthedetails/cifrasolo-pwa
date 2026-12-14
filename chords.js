@@ -10,6 +10,9 @@
   var NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
   var MATCH_THRESHOLD = 0.62;
   var DEFAULT_MIN_DB = -68;
+  var SEVENTH_PENALTY = 0.05;
+  var MIN_ROOT_ENERGY = 0.30;
+  var MIN_SEVENTH_ENERGY = 0.26;
 
   function normalizeL2(vector) {
     var sum = 0;
@@ -27,22 +30,43 @@
 
   function buildTemplates() {
     var templates = [];
-    var weights = [1.0, 0.8, 0.9];
-    var qualities = [
+    var triadWeights = [1.0, 0.8, 0.9];
+    var triadQualities = [
       { suffix: "", intervals: [0, 4, 7] },
       { suffix: "m", intervals: [0, 3, 7] }
     ];
+    var seventhWeights = [1.0, 0.8, 0.85, 0.7];
+    var seventhQualities = [
+      { suffix: "7", intervals: [0, 4, 7, 10] },
+      { suffix: "m7", intervals: [0, 3, 7, 10] }
+    ];
     for (var root = 0; root < 12; root++) {
-      for (var q = 0; q < qualities.length; q++) {
-        var vector = new Array(12).fill(0);
+      for (var q = 0; q < triadQualities.length; q++) {
+        var triadVector = new Array(12).fill(0);
         for (var k = 0; k < 3; k++) {
-          vector[(root + qualities[q].intervals[k]) % 12] = weights[k];
+          triadVector[(root + triadQualities[q].intervals[k]) % 12] = triadWeights[k];
         }
         templates.push({
-          chord: NOTE_NAMES[root] + qualities[q].suffix,
+          chord: NOTE_NAMES[root] + triadQualities[q].suffix,
+          type: "triad",
           root: root,
+          seventh: -1,
           minor: q === 1,
-          vector: normalizeL2(vector)
+          vector: normalizeL2(triadVector)
+        });
+      }
+      for (var s = 0; s < seventhQualities.length; s++) {
+        var seventhVector = new Array(12).fill(0);
+        for (var j = 0; j < 4; j++) {
+          seventhVector[(root + seventhQualities[s].intervals[j]) % 12] = seventhWeights[j];
+        }
+        templates.push({
+          chord: NOTE_NAMES[root] + seventhQualities[s].suffix,
+          type: "seventh",
+          root: root,
+          seventh: (root + 10) % 12,
+          minor: s === 1,
+          vector: normalizeL2(seventhVector)
         });
       }
     }
@@ -79,21 +103,30 @@
     return normalizeL2(chroma);
   }
 
-  function matchChord(chroma) {
+  function matchChord(chroma, includeSevenths) {
     if (!chroma || chroma.length !== 12) {
       return { chord: "N", confidence: 0, margin: 0 };
     }
-    var normalized = normalizeL2(Array.prototype.slice.call(chroma));
+    var withSevenths = includeSevenths === true;
+    var norm = normalizeL2(Array.prototype.slice.call(chroma));
     var best = null;
     var secondScore = 0;
     for (var i = 0; i < TEMPLATES.length; i++) {
-      var score = 0;
-      for (var pc = 0; pc < 12; pc++) score += normalized[pc] * TEMPLATES[i].vector[pc];
-      if (!best || score > best.score) {
+      var tpl = TEMPLATES[i];
+      if (tpl.type === "seventh") {
+        if (!withSevenths) continue;
+        if (norm[tpl.root] < MIN_ROOT_ENERGY || norm[tpl.seventh] < MIN_SEVENTH_ENERGY) {
+          continue;
+        }
+      }
+      var dot = 0;
+      for (var pc = 0; pc < 12; pc++) dot += norm[pc] * tpl.vector[pc];
+      var adjusted = tpl.type === "seventh" ? dot - SEVENTH_PENALTY : dot;
+      if (!best || adjusted > best.score) {
         if (best) secondScore = Math.max(secondScore, best.score);
-        best = { chord: TEMPLATES[i].chord, score: score };
-      } else if (score > secondScore) {
-        secondScore = score;
+        best = { chord: tpl.chord, score: adjusted };
+      } else if (adjusted > secondScore) {
+        secondScore = adjusted;
       }
     }
     if (!best || best.score < MATCH_THRESHOLD) {
@@ -111,7 +144,7 @@
    * Noise gate: bins abaixo de minDb são zerados e o pico na faixa útil
    * precisa superar minDb + 8 dB, senão é silêncio/ruído de fundo.
    */
-  function detectLiveChord(dbArray, sampleRate, fftSize, minDb) {
+  function detectLiveChord(dbArray, sampleRate, fftSize, minDb, includeSevenths) {
     var gate = typeof minDb === "number" && isFinite(minDb) ? minDb : DEFAULT_MIN_DB;
     var silent = { chord: "N", confidence: 0, margin: 0 };
     if (!dbArray || !sampleRate || !fftSize) return silent;
@@ -132,7 +165,10 @@
         magnitudes[bin] = Math.pow(10, db / 20);
       }
     }
-    return matchChord(spectrumToChroma(magnitudes, sampleRate, fftSize));
+    return matchChord(
+      spectrumToChroma(magnitudes, sampleRate, fftSize),
+      includeSevenths === true
+    );
   }
 
   /* FFT Radix-2 iterativa (Cooley–Tukey), janela de Hann. */
@@ -281,7 +317,7 @@
    * Mono decimado para ~11025 Hz, fftSize 4096, hop de 0.5s,
    * gate de RMS < 0.012 tratado como silêncio.
    */
-  function analyzeAudioBuffer(audioBuffer, title) {
+  function analyzeAudioBuffer(audioBuffer, title, includeSevenths) {
     var durationSec = audioBuffer && isFinite(audioBuffer.duration)
       ? audioBuffer.duration
       : 0;
@@ -318,7 +354,10 @@
         continue;
       }
       var magnitudes = fftMagnitudes(frame);
-      var detected = matchChord(spectrumToChroma(magnitudes, sampleRate, fftSize));
+      var detected = matchChord(
+        spectrumToChroma(magnitudes, sampleRate, fftSize),
+        includeSevenths === true
+      );
       frames.push({ chord: detected.chord, confidence: detected.confidence });
     }
 
@@ -326,28 +365,44 @@
     return result;
   }
 
+  var ROOT_ALIASES = {
+    "Db": "C#", "D#": "Eb", "Gb": "F#", "G#": "Ab", "A#": "Bb",
+    "E#": "F", "Fb": "E", "B#": "C", "Cb": "B"
+  };
+
   function parseChord(chord) {
     if (typeof chord !== "string") return null;
-    var match = chord.trim().match(/^([A-G])(#|b)?(m)?$/);
+    var match = chord.trim().match(/^([A-G][#b]?)(.*)$/);
     if (!match) return null;
-    var rootName = match[1] + (match[2] || "");
-    var aliases = {
-      "Db": "C#", "D#": "Eb", "Gb": "F#", "G#": "Ab", "A#": "Bb",
-      "E#": "F", "Fb": "E", "B#": "C", "Cb": "B"
-    };
-    var canonical = aliases[rootName] || rootName;
+    var suffix = match[2] || "";
+    if (suffix !== "" && suffix !== "m" && suffix !== "7" && suffix !== "m7") {
+      return null;
+    }
+    var canonical = ROOT_ALIASES[match[1]] || match[1];
     var root = NOTE_NAMES.indexOf(canonical);
     if (root < 0) return null;
-    return { root: root, minor: Boolean(match[3]) };
+    return {
+      root: root,
+      suffix: suffix,
+      minor: suffix === "m" || suffix === "m7"
+    };
   }
 
   function transposeChord(chord, semitones) {
     if (chord === "N") return "N";
-    var parsed = parseChord(chord);
-    if (!parsed) return chord;
+    if (typeof chord !== "string") return chord;
+    var match = chord.trim().match(/^([A-G][#b]?)(.*)$/);
+    if (!match) return chord;
+    var suffix = match[2] || "";
+    if (suffix !== "" && suffix !== "m" && suffix !== "7" && suffix !== "m7") {
+      return chord;
+    }
+    var canonical = ROOT_ALIASES[match[1]] || match[1];
+    var parsedRoot = NOTE_NAMES.indexOf(canonical);
+    if (parsedRoot < 0) return chord;
     var shift = Math.round(Number(semitones) || 0);
-    var root = (((parsed.root + shift) % 12) + 12) % 12;
-    return NOTE_NAMES[root] + (parsed.minor ? "m" : "");
+    var root = (((parsedRoot + shift) % 12) + 12) % 12;
+    return NOTE_NAMES[root] + suffix;
   }
 
   function formatTime(sec) {
@@ -432,6 +487,9 @@
     NOTE_NAMES: NOTE_NAMES.slice(),
     TEMPLATES: TEMPLATES,
     MATCH_THRESHOLD: MATCH_THRESHOLD,
+    SEVENTH_PENALTY: SEVENTH_PENALTY,
+    MIN_ROOT_ENERGY: MIN_ROOT_ENERGY,
+    MIN_SEVENTH_ENERGY: MIN_SEVENTH_ENERGY,
     spectrumToChroma: spectrumToChroma,
     matchChord: matchChord,
     detectLiveChord: detectLiveChord,
