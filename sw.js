@@ -4,7 +4,7 @@
  * nunca apaga nem lê caches de outro app.
  */
 var CACHE_PREFIX = "acordes-pwa-";
-var CACHE = CACHE_PREFIX + "v8";
+var CACHE = CACHE_PREFIX + "v9";
 var FILES = [
   "./",
   "index.html",
@@ -41,7 +41,7 @@ self.addEventListener("fetch", function (event) {
   event.respondWith(
     fetch(event.request).then(function (response) {
       if (response && response.status >= 500) {
-        return caches.match(event.request, { cacheName: CACHE })
+        return caches.match(event.request, { cacheName: CACHE, ignoreSearch: true })
           .then(function (cached) { return cached || response; });
       }
       if (response && response.ok) {
@@ -57,11 +57,11 @@ self.addEventListener("fetch", function (event) {
       }
       return response;
     }).catch(function () {
-      return caches.match(event.request, { cacheName: CACHE })
+      return caches.match(event.request, { cacheName: CACHE, ignoreSearch: true })
         .then(function (cached) {
           if (cached) return cached;
           if (event.request.mode === "navigate") {
-            return caches.match("./", { cacheName: CACHE });
+            return caches.match("./", { cacheName: CACHE, ignoreSearch: true });
           }
           return Response.error();
         });

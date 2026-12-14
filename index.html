@@ -486,11 +486,19 @@
       <div class="scales-controls">
         <label>
           Tom
-          <select id="scale-root"></select>
+          <select id="scale-root">
+            <option value="0">C</option><option value="1">C#</option><option value="2">D</option><option value="3">Eb</option><option value="4">E</option><option value="5">F</option><option value="6">F#</option><option value="7">G</option><option value="8">Ab</option><option value="9" selected>A</option><option value="10">Bb</option><option value="11">B</option>
+          </select>
         </label>
         <label>
           Escala
-          <select id="scale-type"></select>
+          <select id="scale-type">
+            <option value="minor_pent" selected>Pentatônica Menor</option>
+            <option value="major_pent">Pentatônica Maior</option>
+            <option value="blues">Blues</option>
+            <option value="major">Maior (Jônio)</option>
+            <option value="natural_minor">Menor Natural (Eólio)</option>
+          </select>
         </label>
         <label>
           Região do braço
@@ -546,7 +554,7 @@
     </footer>
   </main>
 
-  <script src="chords.js"></script>
+  <script src="chords.js?v=9"></script>
   <script>
     (function () {
       "use strict";
@@ -590,7 +598,7 @@
           if (isFinite(savedRoot) && savedRoot >= 0 && savedRoot <= 11) {
             scaleState.rootIdx = Math.round(savedRoot);
           }
-          if (Object.prototype.hasOwnProperty.call(Chords.SCALES, savedScales.scaleKey)) {
+          if (Chords.SCALES && Object.prototype.hasOwnProperty.call(Chords.SCALES, savedScales.scaleKey)) {
             scaleState.scaleKey = savedScales.scaleKey;
           }
           var savedStartFret = Number(savedScales.startFret);
@@ -792,6 +800,10 @@
       }
 
       function renderScales() {
+        if (!Chords.SCALES || !Chords.getScaleNotes || !Chords.getFretboardWindow) {
+          $("scale-summary").textContent = "Recarregue o app para atualizar o motor de escalas.";
+          return;
+        }
         $("scale-root").value = String(scaleState.rootIdx);
         $("scale-type").value = scaleState.scaleKey;
         $("scale-region").value = String(scaleState.startFret);
@@ -878,13 +890,22 @@
       }
 
       (function buildScaleControls() {
-        $("scale-root").innerHTML = Chords.NOTE_NAMES.map(function (note, index) {
-          return '<option value="' + index + '">' + esc(note) + "</option>";
-        }).join("");
-        $("scale-type").innerHTML = Object.keys(Chords.SCALES).map(function (key) {
-          return '<option value="' + esc(key) + '">' +
-            esc(Chords.SCALES[key].name) + "</option>";
-        }).join("");
+        // Opções já vêm no HTML; só reconstruir se o motor carregado tiver os dados,
+        // para o menu nunca ficar vazio em caso de cache desencontrado.
+        if (Chords.NOTE_NAMES && Chords.NOTE_NAMES.length) {
+          $("scale-root").innerHTML = Chords.NOTE_NAMES.map(function (note, index) {
+            return '<option value="' + index + '">' + esc(note) + "</option>";
+          }).join("");
+        }
+        if (Chords.SCALES && Object.keys(Chords.SCALES).length) {
+          $("scale-type").innerHTML = Object.keys(Chords.SCALES).map(function (key) {
+            return '<option value="' + esc(key) + '">' +
+              esc(Chords.SCALES[key].name) + "</option>";
+          }).join("");
+        }
+        $("scale-root").value = String(scaleState.rootIdx);
+        $("scale-type").value = scaleState.scaleKey;
+        if (!$("scale-type").value) $("scale-type").value = "minor_pent";
       })();
 
       $("scale-root").addEventListener("change", function (event) {
@@ -896,7 +917,7 @@
         }
       });
       $("scale-type").addEventListener("change", function (event) {
-        if (Object.prototype.hasOwnProperty.call(Chords.SCALES, event.target.value)) {
+        if (!Chords.SCALES || Object.prototype.hasOwnProperty.call(Chords.SCALES, event.target.value)) {
           scaleState.scaleKey = event.target.value;
           persistScaleState();
           renderScales();
