@@ -8,7 +8,7 @@
   "use strict";
 
   var NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
-  var MATCH_THRESHOLD = 0.62;
+  var MATCH_THRESHOLD = 0.56;
   var DEFAULT_MIN_DB = -68;
   var SEVENTH_PENALTY = 0.05;
   var MIN_ROOT_ENERGY = 0.30;
@@ -30,21 +30,22 @@
 
   function buildTemplates() {
     var templates = [];
-    var triadWeights = [1.0, 0.8, 0.9];
+    // A terça recebe mais poder de decisão e a quinta (igual em maior e
+    // menor) pesa menos, compensando o 5º harmônico natural da tônica.
     var triadQualities = [
-      { suffix: "", intervals: [0, 4, 7] },
-      { suffix: "m", intervals: [0, 3, 7] }
+      { suffix: "", intervals: [0, 4, 7], weights: [1.0, 0.95, 0.72] },
+      { suffix: "m", intervals: [0, 3, 7], weights: [1.0, 1.00, 0.72] }
     ];
-    var seventhWeights = [1.0, 0.8, 0.85, 0.7];
     var seventhQualities = [
-      { suffix: "7", intervals: [0, 4, 7, 10] },
-      { suffix: "m7", intervals: [0, 3, 7, 10] }
+      { suffix: "7", intervals: [0, 4, 7, 10], weights: [1.0, 0.95, 0.70, 0.75] },
+      { suffix: "m7", intervals: [0, 3, 7, 10], weights: [1.0, 1.00, 0.70, 0.75] }
     ];
     for (var root = 0; root < 12; root++) {
       for (var q = 0; q < triadQualities.length; q++) {
         var triadVector = new Array(12).fill(0);
         for (var k = 0; k < 3; k++) {
-          triadVector[(root + triadQualities[q].intervals[k]) % 12] = triadWeights[k];
+          triadVector[(root + triadQualities[q].intervals[k]) % 12] =
+            triadQualities[q].weights[k];
         }
         templates.push({
           chord: NOTE_NAMES[root] + triadQualities[q].suffix,
@@ -58,7 +59,8 @@
       for (var s = 0; s < seventhQualities.length; s++) {
         var seventhVector = new Array(12).fill(0);
         for (var j = 0; j < 4; j++) {
-          seventhVector[(root + seventhQualities[s].intervals[j]) % 12] = seventhWeights[j];
+          seventhVector[(root + seventhQualities[s].intervals[j]) % 12] =
+            seventhQualities[s].weights[j];
         }
         templates.push({
           chord: NOTE_NAMES[root] + seventhQualities[s].suffix,
@@ -75,30 +77,42 @@
 
   var TEMPLATES = buildTemplates();
 
-  function frequencyToPitchClass(freq) {
-    var midi = 69 + 12 * (Math.log(freq / 440) / Math.LN2);
-    var rounded = Math.round(midi);
-    return ((rounded % 12) + 12) % 12;
-  }
-
   /*
    * magnitudes: magnitudes lineares por bin (comprimento fftSize/2 ou maior).
-   * Mapeia 65–1200 Hz para 12 classes de altura. Abaixo de 260 Hz o peso
-   * 1.35 reforça o baixo e reduz confusão entre relativas (C/Am, G/Em).
-   * A raiz quadrada comprime harmônicos fortes sem apagar a fundamental.
+   * Mapeia 65–1400 Hz para 12 classes de altura. Abaixo de 260 Hz o peso
+   * 1.25 reforça o baixo sem esmagar a terça menor. Bins longe do semitom
+   * mais próximo são descartados para reduzir vazamento entre terça menor
+   * e maior, e a compressão logarítmica normalizada pelo pico impede que
+   * harmônicos fortes apaguem notas mais fracas do acorde.
+   * Espectro sem energia retorna { chroma: chroma, energy: 0 }.
    */
   function spectrumToChroma(magnitudes, sampleRate, fftSize) {
     var chroma = new Array(12).fill(0);
-    if (!magnitudes || !sampleRate || !fftSize) return chroma;
+    if (!magnitudes || !sampleRate || !fftSize) {
+      return { chroma: chroma, energy: 0 };
+    }
     var binHz = sampleRate / fftSize;
     var minBin = Math.max(1, Math.ceil(65 / binHz));
-    var maxBin = Math.min(magnitudes.length - 1, Math.floor(1200 / binHz));
-    for (var bin = minBin; bin <= maxBin; bin++) {
+    var maxBin = Math.min(magnitudes.length - 1, Math.floor(1400 / binHz));
+    var maxMag = 0;
+    var bin;
+    for (bin = minBin; bin <= maxBin; bin++) {
+      var peakCandidate = magnitudes[bin];
+      if (isFinite(peakCandidate) && peakCandidate > maxMag) {
+        maxMag = peakCandidate;
+      }
+    }
+    if (maxMag <= 0) return { chroma: chroma, energy: 0 };
+    for (bin = minBin; bin <= maxBin; bin++) {
       var magnitude = magnitudes[bin];
       if (!isFinite(magnitude) || magnitude <= 0) continue;
       var freq = bin * binHz;
-      var weight = freq < 260 ? 1.35 : 1.0;
-      chroma[frequencyToPitchClass(freq)] += Math.sqrt(magnitude) * weight;
+      var midi = 69 + 12 * (Math.log(freq / 440) / Math.LN2);
+      var nearest = Math.round(midi);
+      if (Math.abs(midi - nearest) > 0.35) continue;
+      var compressed = Math.log1p(10 * (magnitude / maxMag));
+      var weight = freq < 260 ? 1.25 : 1.0;
+      chroma[((nearest % 12) + 12) % 12] += compressed * weight;
     }
     return normalizeL2(chroma);
   }
@@ -150,7 +164,7 @@
     if (!dbArray || !sampleRate || !fftSize) return silent;
     var binHz = sampleRate / fftSize;
     var minBin = Math.max(1, Math.ceil(65 / binHz));
-    var maxBin = Math.min(dbArray.length - 1, Math.floor(1200 / binHz));
+    var maxBin = Math.min(dbArray.length - 1, Math.floor(1400 / binHz));
     var peakDb = -Infinity;
     var bin;
     for (bin = minBin; bin <= maxBin; bin++) {
