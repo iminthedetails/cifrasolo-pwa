@@ -4,7 +4,7 @@
  * nunca apaga nem lê caches de outro app.
  */
 var CACHE_PREFIX = "acordes-pwa-";
-var CACHE = CACHE_PREFIX + "v7";
+var CACHE = CACHE_PREFIX + "v8";
 var FILES = [
   "./",
   "index.html",

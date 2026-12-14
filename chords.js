@@ -316,6 +316,158 @@
     };
   }
 
+  var SCALES = {
+    minor_pent: {
+      name: "Pentatônica Menor",
+      intervals: [0, 3, 5, 7, 10],
+      degrees: ["R", "b3", "4", "5", "b7"]
+    },
+    major_pent: {
+      name: "Pentatônica Maior",
+      intervals: [0, 2, 4, 7, 9],
+      degrees: ["R", "2", "3", "5", "6"]
+    },
+    blues: {
+      name: "Blues",
+      intervals: [0, 3, 5, 6, 7, 10],
+      degrees: ["R", "b3", "4", "b5", "5", "b7"]
+    },
+    major: {
+      name: "Maior (Jônio)",
+      intervals: [0, 2, 4, 5, 7, 9, 11],
+      degrees: ["R", "2", "3", "4", "5", "6", "7"]
+    },
+    natural_minor: {
+      name: "Menor Natural (Eólio)",
+      intervals: [0, 2, 3, 5, 7, 8, 10],
+      degrees: ["R", "2", "b3", "4", "5", "b6", "b7"]
+    }
+  };
+
+  // Da 1ª corda (aguda, topo do diagrama) para a 6ª (grave, base).
+  var STANDARD_TUNING = [
+    { label: "e", pc: 4 },
+    { label: "B", pc: 11 },
+    { label: "G", pc: 7 },
+    { label: "D", pc: 2 },
+    { label: "A", pc: 9 },
+    { label: "E", pc: 4 }
+  ];
+
+  function normalizeRootIndex(rootIdx) {
+    var root = Math.round(Number(rootIdx));
+    if (!isFinite(root)) root = 9; // A
+    return ((root % 12) + 12) % 12;
+  }
+
+  function resolveScale(scaleKey) {
+    return Object.prototype.hasOwnProperty.call(SCALES, scaleKey)
+      ? SCALES[scaleKey]
+      : SCALES.minor_pent;
+  }
+
+  function getScaleNotes(rootIdx, scaleKey) {
+    var root = normalizeRootIndex(rootIdx);
+    var scale = resolveScale(scaleKey);
+    return scale.intervals.map(function (interval, index) {
+      var pc = (root + interval) % 12;
+      return {
+        pc: pc,
+        note: NOTE_NAMES[pc],
+        degree: scale.degrees[index],
+        isRoot: interval === 0
+      };
+    });
+  }
+
+  function getFretboardWindow(rootIdx, scaleKey, startFret, fretCount) {
+    var notes = getScaleNotes(rootIdx, scaleKey);
+    var byPc = {};
+    notes.forEach(function (item) { byPc[item.pc] = item; });
+    var firstFret = Math.max(0, Math.round(Number(startFret) || 0));
+    var count = Math.max(
+      1,
+      Math.round(Number(fretCount == null ? 5 : fretCount) || 5)
+    );
+    var positions = [];
+    STANDARD_TUNING.forEach(function (string, stringIdx) {
+      for (var fret = firstFret; fret < firstFret + count; fret++) {
+        var pc = (string.pc + fret) % 12;
+        var scaleNote = byPc[pc];
+        if (!scaleNote) continue;
+        positions.push({
+          stringIdx: stringIdx,
+          stringLabel: string.label,
+          fret: fret,
+          note: scaleNote.note,
+          degree: scaleNote.degree,
+          isRoot: scaleNote.isRoot
+        });
+      }
+    });
+    return positions;
+  }
+
+  function getScaleExercises(rootIdx, scaleKey) {
+    var notes = getScaleNotes(rootIdx, scaleKey);
+    var names = notes.map(function (item) { return item.note; });
+    var root = names[0];
+    var ascending = names.concat(root);
+    var cleanSequence = ascending.concat(
+      ascending.slice(0, -1).reverse()
+    ).join(" · ");
+
+    var thirds = names.map(function (note, index) {
+      return note + "–" + names[(index + 2) % names.length];
+    }).join(" · ");
+
+    var groups = names.map(function (note, index) {
+      return [
+        note,
+        names[(index + 1) % names.length],
+        names[(index + 2) % names.length]
+      ].join("–");
+    }).join(" · ");
+
+    var thirdIndex = notes.findIndex(function (item) {
+      return item.degree === "3" || item.degree === "b3";
+    });
+    if (thirdIndex < 0) thirdIndex = Math.min(1, names.length - 1);
+    var third = names[thirdIndex];
+    var fifthIndex = notes.findIndex(function (item) {
+      return item.degree === "5";
+    });
+    var fifth = fifthIndex >= 0 ? names[fifthIndex] : names[names.length - 1];
+    var targetSequence = [root, third, fifth, third, root].join(" · ");
+
+    return [
+      {
+        title: "Subida e descida limpa",
+        bpm: "60–80 BPM",
+        instruction: "Suba e desça a escala completa com palhetada alternada, abafando as cordas soltas e mantendo cada nota clara.",
+        sequence: cleanSequence
+      },
+      {
+        title: "Sequência em terças",
+        bpm: "65–85 BPM",
+        instruction: "Toque os pares na ordem, sem acelerar nas trocas de corda; a sequência volta pela oitava.",
+        sequence: thirds
+      },
+      {
+        title: "Grupos de 3 notas",
+        bpm: "70–95 BPM",
+        instruction: "Avance um grau por grupo e mantenha o pulso regular, mesmo ao cruzar as cordas.",
+        sequence: groups
+      },
+      {
+        title: "Notas-alvo e resolução",
+        bpm: "60–80 BPM",
+        instruction: "Improviso curto: comece e termine em " + root + ", apoiando em " + third + " para firmar o caráter da escala.",
+        sequence: targetSequence
+      }
+    ];
+  }
+
   /* FFT Radix-2 iterativa (Cooley–Tukey), janela de Hann. */
   function fftMagnitudes(frame) {
     if (!frame || !frame.length) return new Float32Array(0);
@@ -629,7 +781,15 @@
   }
 
   var api = {
+    NOTES: NOTE_NAMES.slice(),
     NOTE_NAMES: NOTE_NAMES.slice(),
+    SCALES: SCALES,
+    STANDARD_TUNING: STANDARD_TUNING.map(function (string) {
+      return { label: string.label, pc: string.pc };
+    }),
+    getScaleNotes: getScaleNotes,
+    getFretboardWindow: getFretboardWindow,
+    getScaleExercises: getScaleExercises,
     TEMPLATES: TEMPLATES,
     MATCH_THRESHOLD: MATCH_THRESHOLD,
     SEVENTH_PENALTY: SEVENTH_PENALTY,

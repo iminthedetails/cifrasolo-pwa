@@ -37,7 +37,16 @@
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       line-height: 1.45;
     }
-    button, input { font: inherit; }
+    button, input, select { font: inherit; }
+    select {
+      width: 100%;
+      min-height: 46px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--bg);
+      color: var(--text);
+      padding: .65rem .8rem;
+    }
     button, .file-button {
       min-height: 46px;
       border: 1px solid var(--line);
@@ -214,7 +223,7 @@
     .subtitle { color: var(--muted); margin: .35rem 0 0; }
     .tabs {
       display: grid;
-      grid-template-columns: repeat(4, 1fr);
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: .45rem;
       position: sticky;
       top: .5rem;
@@ -315,9 +324,65 @@
     }
     .sensitivity-ends, .cents-ends { color: var(--faint); }
     .chroma-track { background: var(--accent-soft); }
+    .scales-controls {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: .7rem;
+    }
+    .scales-controls label { display: block; color: var(--muted); font-weight: 700; }
+    .scales-controls select { margin-top: .3rem; }
+    .scales-label-row { margin-top: .8rem; }
+    button.scales-label-toggle { min-height: 46px; font-weight: 700; }
+    button.scales-label-toggle[aria-pressed="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+    .fretboard-wrap {
+      margin-top: 1rem;
+      padding: .65rem .35rem .35rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--bg);
+      overflow: hidden;
+    }
+    .fretboard-svg {
+      display: block;
+      width: 100%;
+      height: auto;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .scale-summary {
+      margin: .8rem 0 0;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    .exercise-list { display: grid; gap: .7rem; margin-top: .8rem; }
+    .exercise-card {
+      padding: .85rem;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--surface2);
+    }
+    .exercise-card h3 { margin: 0; font-size: 1rem; }
+    .exercise-bpm { color: var(--accent); font-weight: 750; }
+    .exercise-card p { margin: .45rem 0 0; color: var(--muted); }
+    .exercise-sequence {
+      margin-top: .55rem;
+      color: var(--text);
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
     footer { color: var(--muted); font-size: .9rem; padding: 1.2rem .2rem 0; }
     [hidden] { display: none !important; }
     @media (max-width: 520px) {
+      .tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .tabs button { white-space: nowrap; }
+      .scales-controls { grid-template-columns: 1fr; }
       .history li { align-items: flex-start; flex-direction: column; }
       .history-actions { width: 100%; }
       .history-actions button { flex: 1; }
@@ -336,6 +401,7 @@
       <button type="button" data-tab="file" aria-selected="false">Arquivo</button>
       <button type="button" data-tab="history" aria-selected="false">Repertório</button>
       <button type="button" data-tab="tuner" aria-selected="false">Afinador</button>
+      <button type="button" data-tab="scales" aria-selected="false">Escalas</button>
     </nav>
 
     <div class="row sevenths-row" id="sevenths-row">
@@ -415,6 +481,41 @@
       <p class="status" id="tuner-status">Toque uma corda por vez e deixe soar.</p>
     </section>
 
+    <section class="card" id="panel-scales" aria-labelledby="scales-title" hidden>
+      <h2 id="scales-title">Escalas</h2>
+      <div class="scales-controls">
+        <label>
+          Tom
+          <select id="scale-root"></select>
+        </label>
+        <label>
+          Escala
+          <select id="scale-type"></select>
+        </label>
+        <label>
+          Região do braço
+          <select id="scale-region">
+            <option value="0">Casas 0–4 (aberta)</option>
+            <option value="3">Casas 3–7</option>
+            <option value="5" selected>Casas 5–9</option>
+            <option value="7">Casas 7–11</option>
+            <option value="9">Casas 9–13</option>
+            <option value="12">Casas 12–16</option>
+          </select>
+        </label>
+        <div>
+          <span class="meta" style="font-weight:700">Rótulos do diagrama</span>
+          <div class="row scales-label-row" style="margin-top:.3rem">
+            <button type="button" class="scales-label-toggle" id="scale-label-toggle" aria-pressed="false">Notas</button>
+          </div>
+        </div>
+      </div>
+      <div class="fretboard-wrap" id="fretboard-wrap"></div>
+      <p class="scale-summary" id="scale-summary"></p>
+      <h3>Exercícios sugeridos</h3>
+      <div class="exercise-list" id="exercise-list"></div>
+    </section>
+
     <section class="card" id="result-card" aria-labelledby="result-title">
       <h2 id="result-title">Resultado</h2>
       <div id="result-summary" class="meta">Nenhuma sessão carregada.</div>
@@ -454,6 +555,7 @@
       var SEVENTHS_KEY = "acordes-pwa:includeSevenths";
       var MIN_DB_KEY = "acordes-pwa:minDb";
       var DEBUG_CHROMA_KEY = "acordes-pwa:debugChroma";
+      var SCALES_KEY = "acordes-pwa:scales";
       var includeSevenths = false;
       try {
         includeSevenths = localStorage.getItem(SEVENTHS_KEY) === "true";
@@ -474,6 +576,33 @@
         debugChroma = localStorage.getItem(DEBUG_CHROMA_KEY) === "true";
       } catch (error) {
         debugChroma = false;
+      }
+      var scaleState = {
+        rootIdx: 9,
+        scaleKey: "minor_pent",
+        startFret: 5,
+        labelMode: "notes"
+      };
+      try {
+        var savedScales = JSON.parse(localStorage.getItem(SCALES_KEY) || "null");
+        if (savedScales && typeof savedScales === "object") {
+          var savedRoot = Number(savedScales.rootIdx);
+          if (isFinite(savedRoot) && savedRoot >= 0 && savedRoot <= 11) {
+            scaleState.rootIdx = Math.round(savedRoot);
+          }
+          if (Object.prototype.hasOwnProperty.call(Chords.SCALES, savedScales.scaleKey)) {
+            scaleState.scaleKey = savedScales.scaleKey;
+          }
+          var savedStartFret = Number(savedScales.startFret);
+          if ([0, 3, 5, 7, 9, 12].indexOf(savedStartFret) >= 0) {
+            scaleState.startFret = savedStartFret;
+          }
+          if (savedScales.labelMode === "degrees" || savedScales.labelMode === "notes") {
+            scaleState.labelMode = savedScales.labelMode;
+          }
+        }
+      } catch (error) {
+        // Mantém A + Pentatônica Menor + Casas 5–9 + Notas.
       }
       var activeTab = "mic";
       var currentResult = null;
@@ -518,14 +647,22 @@
         var changed = activeTab !== tab;
         if (changed && previousTab === "mic") stopMicrophone(true);
         if (changed && previousTab === "tuner") stopTuner();
+        if (changed && tab === "scales") {
+          if (previousTab !== "mic" && (mic.stream || mic.timer)) {
+            stopMicrophone(true);
+          }
+          if (previousTab !== "tuner" && (tuner.stream || tuner.starting)) {
+            stopTuner();
+          }
+        }
         activeTab = tab;
-        ["mic", "file", "history", "tuner"].forEach(function (name) {
+        ["mic", "file", "history", "tuner", "scales"].forEach(function (name) {
           $("panel-" + name).hidden = name !== tab;
           document.querySelector('[data-tab="' + name + '"]')
             .setAttribute("aria-selected", name === tab ? "true" : "false");
         });
         $("sevenths-row").hidden = !(tab === "mic" || tab === "file");
-        $("result-card").hidden = tab === "tuner";
+        $("result-card").hidden = tab === "tuner" || tab === "scales";
         if (changed) window.scrollTo(0, 0);
       }
 
@@ -645,6 +782,141 @@
           " (" + Number(detection.secondScore || 0).toFixed(2) + ")" +
           " | margem: " + Number(detection.margin || 0).toFixed(2);
       }
+
+      function persistScaleState() {
+        try {
+          localStorage.setItem(SCALES_KEY, JSON.stringify(scaleState));
+        } catch (error) {
+          // A escolha vale para esta sessão mesmo sem armazenamento.
+        }
+      }
+
+      function renderScales() {
+        $("scale-root").value = String(scaleState.rootIdx);
+        $("scale-type").value = scaleState.scaleKey;
+        $("scale-region").value = String(scaleState.startFret);
+        var degreesMode = scaleState.labelMode === "degrees";
+        $("scale-label-toggle").textContent = degreesMode ? "Graus" : "Notas";
+        $("scale-label-toggle").setAttribute(
+          "aria-pressed",
+          degreesMode ? "true" : "false"
+        );
+
+        var notes = Chords.getScaleNotes(scaleState.rootIdx, scaleState.scaleKey);
+        var positions = Chords.getFretboardWindow(
+          scaleState.rootIdx,
+          scaleState.scaleKey,
+          scaleState.startFret,
+          5
+        );
+        var left = 64;
+        var right = 696;
+        var top = 52;
+        var stringStep = 46;
+        var fretWidth = (right - left) / 5;
+        var bottom = top + stringStep * 5;
+        var scaleName = Chords.SCALES[scaleState.scaleKey].name;
+        var rootName = Chords.NOTE_NAMES[scaleState.rootIdx];
+        var svg = '<svg class="fretboard-svg" viewBox="0 0 720 360" role="img" aria-label="' +
+          esc("Diagrama de " + rootName + " " + scaleName + ", casas " +
+            scaleState.startFret + " a " + (scaleState.startFret + 4)) + '">';
+
+        for (var fretIndex = 0; fretIndex <= 5; fretIndex++) {
+          var fretX = left + fretIndex * fretWidth;
+          svg += '<line x1="' + fretX + '" y1="32" x2="' + fretX +
+            '" y2="' + (bottom + 20) + '" stroke="var(--line)" stroke-width="2"/>';
+        }
+        if (scaleState.startFret === 0) {
+          var nutX = left + fretWidth;
+          svg += '<line x1="' + nutX + '" y1="32" x2="' + nutX +
+            '" y2="' + (bottom + 20) + '" stroke="var(--text)" stroke-width="9"/>';
+        }
+        Chords.STANDARD_TUNING.forEach(function (string, stringIdx) {
+          var y = top + stringIdx * stringStep;
+          svg += '<text x="34" y="' + (y + 7) +
+            '" text-anchor="middle" fill="var(--muted)" font-size="22" font-weight="700">' +
+            esc(string.label) + "</text>";
+          svg += '<line x1="' + left + '" y1="' + y + '" x2="' + right +
+            '" y2="' + y + '" stroke="var(--faint)" stroke-width="' +
+            (1 + stringIdx * 0.45) + '"/>';
+        });
+        for (var numberIndex = 0; numberIndex < 5; numberIndex++) {
+          var numberX = left + (numberIndex + 0.5) * fretWidth;
+          svg += '<text x="' + numberX + '" y="338" text-anchor="middle" ' +
+            'fill="var(--muted)" font-size="20">' +
+            esc(scaleState.startFret + numberIndex) + "</text>";
+        }
+        positions.forEach(function (position) {
+          var cx = left + (position.fret - scaleState.startFret + 0.5) * fretWidth;
+          var cy = top + position.stringIdx * stringStep;
+          var label = degreesMode ? position.degree : position.note;
+          svg += '<circle cx="' + cx + '" cy="' + cy + '" r="25" fill="' +
+            (position.isRoot ? "var(--accent)" : "var(--surface2)") +
+            '" stroke="' + (position.isRoot ? "var(--accent)" : "var(--line)") +
+            '" stroke-width="2"/>';
+          svg += '<text x="' + cx + '" y="' + (cy + 6) +
+            '" text-anchor="middle" fill="' +
+            (position.isRoot ? "var(--accent-ink)" : "var(--text)") +
+            '" font-size="19" font-weight="800">' + esc(label) + "</text>";
+        });
+        svg += "</svg>";
+        $("fretboard-wrap").innerHTML = svg;
+        $("scale-summary").textContent = "Notas: " + notes.map(function (item) {
+          return item.note;
+        }).join(" · ");
+
+        $("exercise-list").innerHTML = Chords.getScaleExercises(
+          scaleState.rootIdx,
+          scaleState.scaleKey
+        ).map(function (exercise) {
+          return '<article class="exercise-card"><h3>' + esc(exercise.title) +
+            ' <span class="exercise-bpm">' + esc(exercise.bpm) + "</span></h3>" +
+            "<p>" + esc(exercise.instruction) + "</p>" +
+            '<div class="exercise-sequence">' + esc(exercise.sequence) + "</div>" +
+            "</article>";
+        }).join("");
+      }
+
+      (function buildScaleControls() {
+        $("scale-root").innerHTML = Chords.NOTE_NAMES.map(function (note, index) {
+          return '<option value="' + index + '">' + esc(note) + "</option>";
+        }).join("");
+        $("scale-type").innerHTML = Object.keys(Chords.SCALES).map(function (key) {
+          return '<option value="' + esc(key) + '">' +
+            esc(Chords.SCALES[key].name) + "</option>";
+        }).join("");
+      })();
+
+      $("scale-root").addEventListener("change", function (event) {
+        var value = Number(event.target.value);
+        if (isFinite(value) && value >= 0 && value <= 11) {
+          scaleState.rootIdx = Math.round(value);
+          persistScaleState();
+          renderScales();
+        }
+      });
+      $("scale-type").addEventListener("change", function (event) {
+        if (Object.prototype.hasOwnProperty.call(Chords.SCALES, event.target.value)) {
+          scaleState.scaleKey = event.target.value;
+          persistScaleState();
+          renderScales();
+        }
+      });
+      $("scale-region").addEventListener("change", function (event) {
+        var value = Number(event.target.value);
+        if ([0, 3, 5, 7, 9, 12].indexOf(value) >= 0) {
+          scaleState.startFret = value;
+          persistScaleState();
+          renderScales();
+        }
+      });
+      $("scale-label-toggle").addEventListener("click", function () {
+        scaleState.labelMode =
+          scaleState.labelMode === "degrees" ? "notes" : "degrees";
+        persistScaleState();
+        renderScales();
+      });
+      renderScales();
 
       function loadSessions() {
         try {
