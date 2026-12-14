@@ -554,7 +554,7 @@
     </footer>
   </main>
 
-  <script src="chords.js?v=9"></script>
+  <script src="chords.js?v=10"></script>
   <script>
     (function () {
       "use strict";
@@ -628,6 +628,7 @@
       };
 
       var mic = {
+        starting: false,
         stream: null,
         audioCtx: null,
         analyser: null,
@@ -1282,6 +1283,9 @@
       }
 
       async function startMicrophone() {
+        if (mic.stream || mic.starting) return;
+        mic.starting = true;
+        $("mic-start").disabled = true;
         var status = $("mic-status");
         status.classList.remove("error");
         try {
@@ -1324,10 +1328,13 @@
           await stopMicrophone(false);
           status.textContent = "Não consegui acessar o microfone. Confira a permissão do navegador.";
           status.classList.add("error");
+        } finally {
+          mic.starting = false;
         }
       }
 
       async function stopMicrophone(keepResult) {
+        var wasActive = Boolean(mic.stream || mic.timer);
         if (mic.timer) clearInterval(mic.timer);
         mic.timer = null;
         if (mic.stream) {
@@ -1342,13 +1349,14 @@
         clearDebugChroma();
         $("mic-start").disabled = false;
         $("mic-stop").disabled = true;
-        if (keepResult && mic.startedAt) {
+        if (keepResult && wasActive && mic.startedAt) {
           closeOpenSegment(micElapsed());
           var result = buildMicResult();
           setResult(result, null);
           $("mic-status").textContent = "Captura encerrada. Confira o resultado abaixo.";
           renderMicTimeline();
         }
+        mic.startedAt = 0;
       }
 
       $("mic-start").addEventListener("click", startMicrophone);

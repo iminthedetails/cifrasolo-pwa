@@ -84,12 +84,12 @@
    * mais próximo são descartados para reduzir vazamento entre terça menor
    * e maior, e a compressão logarítmica normalizada pelo pico impede que
    * harmônicos fortes apaguem notas mais fracas do acorde.
-   * Espectro sem energia retorna { chroma: chroma, energy: 0 }.
+   * Espectro sem energia retorna o array chroma de 12 posições zerado.
    */
   function spectrumToChroma(magnitudes, sampleRate, fftSize) {
     var chroma = new Array(12).fill(0);
     if (!magnitudes || !sampleRate || !fftSize) {
-      return { chroma: chroma, energy: 0 };
+      return chroma;
     }
     var binHz = sampleRate / fftSize;
     var minBin = Math.max(1, Math.ceil(65 / binHz));
@@ -102,7 +102,7 @@
         maxMag = peakCandidate;
       }
     }
-    if (maxMag <= 0) return { chroma: chroma, energy: 0 };
+    if (maxMag <= 0) return chroma;
     for (bin = minBin; bin <= maxBin; bin++) {
       var magnitude = magnitudes[bin];
       if (!isFinite(magnitude) || magnitude <= 0) continue;
@@ -250,10 +250,10 @@
     // limiar evita escolher múltiplos do período (erro de oitava).
     var differences = new Float64Array(maxLag + 2);
     var cumulative = 0;
+    var halfLen = Math.floor(buffer.length / 2);
     for (var lag = 1; lag <= maxLag + 1; lag++) {
       var difference = 0;
-      var limit = buffer.length - lag;
-      for (i = 0; i < limit; i++) {
+      for (i = 0; i < halfLen; i++) {
         var delta = samples[i] - samples[i + lag];
         difference += delta * delta;
       }
