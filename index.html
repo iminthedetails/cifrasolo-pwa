@@ -78,6 +78,65 @@
       color: var(--muted);
       font-size: .85rem;
     }
+    .debug-row { margin-top: 1rem; }
+    button.debug-toggle { min-height: 46px; font-weight: 700; }
+    button.debug-toggle[aria-pressed="true"] {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #102016;
+    }
+    .debug-panel {
+      margin-top: .8rem;
+      padding: .8rem;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: #0c100e;
+    }
+    .chroma-grid {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: .3rem;
+      align-items: end;
+    }
+    .chroma-column {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: .3rem;
+      min-width: 0;
+    }
+    .chroma-track {
+      display: flex;
+      align-items: flex-end;
+      width: 100%;
+      max-width: 28px;
+      height: 92px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-radius: 7px 7px 3px 3px;
+      background: var(--surface);
+    }
+    .chroma-bar {
+      width: 100%;
+      height: 0%;
+      background: #5da66e;
+      transition: height .12s linear;
+    }
+    .chroma-bar.strong { background: var(--accent-strong); }
+    .chroma-note {
+      color: var(--muted);
+      font-size: .68rem;
+      font-weight: 700;
+      line-height: 1;
+    }
+    .debug-telemetry {
+      margin-top: .7rem;
+      color: var(--muted);
+      font-size: .85rem;
+      font-variant-numeric: tabular-nums;
+      text-align: center;
+      overflow-wrap: anywhere;
+    }
     input[type="text"] {
       width: 100%;
       min-height: 46px;
@@ -237,6 +296,13 @@
           <span>Menos ruído</span>
         </div>
       </div>
+      <div class="row debug-row">
+        <button type="button" class="debug-toggle" id="debug-chroma-toggle" aria-pressed="false">Debug cromagrama</button>
+      </div>
+      <div class="debug-panel" id="debug-chroma-panel" hidden>
+        <div class="chroma-grid" id="chroma-grid" aria-hidden="true"></div>
+        <div class="debug-telemetry" id="debug-telemetry"></div>
+      </div>
       <div id="mic-timeline"></div>
       <label>
         <span class="meta">Título da captura (opcional)</span>
@@ -298,6 +364,7 @@
       var STORAGE_KEY = "acordes-pwa:sessions";
       var SEVENTHS_KEY = "acordes-pwa:includeSevenths";
       var MIN_DB_KEY = "acordes-pwa:minDb";
+      var DEBUG_CHROMA_KEY = "acordes-pwa:debugChroma";
       var includeSevenths = false;
       try {
         includeSevenths = localStorage.getItem(SEVENTHS_KEY) === "true";
@@ -312,6 +379,12 @@
         }
       } catch (error) {
         minDb = -68;
+      }
+      var debugChroma = false;
+      try {
+        debugChroma = localStorage.getItem(DEBUG_CHROMA_KEY) === "true";
+      } catch (error) {
+        debugChroma = false;
       }
       var activeTab = "mic";
       var currentResult = null;
@@ -395,6 +468,78 @@
         }
       });
       renderMinDb();
+
+      var chromaBars = [];
+      (function buildChromaBars() {
+        var grid = $("chroma-grid");
+        Chords.NOTE_NAMES.forEach(function (note) {
+          var column = document.createElement("div");
+          column.className = "chroma-column";
+          var track = document.createElement("div");
+          track.className = "chroma-track";
+          var bar = document.createElement("div");
+          bar.className = "chroma-bar";
+          bar.style.height = "0%";
+          track.appendChild(bar);
+          var label = document.createElement("span");
+          label.className = "chroma-note";
+          label.textContent = note;
+          column.appendChild(track);
+          column.appendChild(label);
+          grid.appendChild(column);
+          chromaBars.push(bar);
+        });
+      })();
+
+      function clearDebugChroma() {
+        chromaBars.forEach(function (bar) {
+          bar.style.height = "0%";
+          bar.classList.remove("strong");
+        });
+        $("debug-telemetry").textContent = "";
+      }
+
+      function renderDebugChromaToggle() {
+        $("debug-chroma-toggle").setAttribute(
+          "aria-pressed",
+          debugChroma ? "true" : "false"
+        );
+        $("debug-chroma-panel").hidden = !debugChroma;
+        if (!debugChroma) clearDebugChroma();
+      }
+
+      $("debug-chroma-toggle").addEventListener("click", function () {
+        debugChroma = !debugChroma;
+        renderDebugChromaToggle();
+        try {
+          localStorage.setItem(DEBUG_CHROMA_KEY, debugChroma ? "true" : "false");
+        } catch (error) {
+          // A preferência vale para esta sessão mesmo sem armazenamento.
+        }
+      });
+      renderDebugChromaToggle();
+
+      function updateDebugChroma(detection) {
+        if (!debugChroma) return;
+        var chroma = detection && detection.chroma;
+        for (var i = 0; i < chromaBars.length; i++) {
+          var value = chroma && isFinite(chroma[i])
+            ? Math.max(0, Math.min(1, chroma[i]))
+            : 0;
+          chromaBars[i].style.height = Math.round(value * 100) + "%";
+          chromaBars[i].classList.toggle("strong", value >= 0.30);
+        }
+        if (!detection || detection.chord === "N") {
+          $("debug-telemetry").textContent = "";
+          return;
+        }
+        $("debug-telemetry").textContent =
+          "1o: " + detection.chord +
+          " (" + Number(detection.confidence || 0).toFixed(2) + ")" +
+          " | 2o: " + (detection.secondChord || "—") +
+          " (" + Number(detection.secondScore || 0).toFixed(2) + ")" +
+          " | margem: " + Number(detection.margin || 0).toFixed(2);
+      }
 
       function loadSessions() {
         try {
@@ -681,6 +826,7 @@
           minDb,
           includeSevenths
         );
+        updateDebugChroma(detection);
         var stable = stabilize(detection);
         var elapsed = micElapsed();
 
@@ -791,6 +937,7 @@
           try { await mic.audioCtx.close(); } catch (error) { /* já fechado */ }
         }
         mic.audioCtx = null;
+        clearDebugChroma();
         $("mic-start").disabled = false;
         $("mic-stop").disabled = true;
         if (keepResult && mic.startedAt) {

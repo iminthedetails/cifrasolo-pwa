@@ -119,11 +119,18 @@
 
   function matchChord(chroma, includeSevenths) {
     if (!chroma || chroma.length !== 12) {
-      return { chord: "N", confidence: 0, margin: 0 };
+      return {
+        chord: "N",
+        confidence: 0,
+        margin: 0,
+        secondChord: null,
+        secondScore: 0
+      };
     }
     var withSevenths = includeSevenths === true;
     var norm = normalizeL2(Array.prototype.slice.call(chroma));
     var best = null;
+    var secondChord = null;
     var secondScore = 0;
     for (var i = 0; i < TEMPLATES.length; i++) {
       var tpl = TEMPLATES[i];
@@ -137,19 +144,31 @@
       for (var pc = 0; pc < 12; pc++) dot += norm[pc] * tpl.vector[pc];
       var adjusted = tpl.type === "seventh" ? dot - SEVENTH_PENALTY : dot;
       if (!best || adjusted > best.score) {
-        if (best) secondScore = Math.max(secondScore, best.score);
+        if (best) {
+          secondChord = best.chord;
+          secondScore = best.score;
+        }
         best = { chord: tpl.chord, score: adjusted };
       } else if (adjusted > secondScore) {
+        secondChord = tpl.chord;
         secondScore = adjusted;
       }
     }
     if (!best || best.score < MATCH_THRESHOLD) {
-      return { chord: "N", confidence: 0, margin: 0 };
+      return {
+        chord: "N",
+        confidence: 0,
+        margin: 0,
+        secondChord: null,
+        secondScore: 0
+      };
     }
     return {
       chord: best.chord,
       confidence: Math.max(0, Math.min(1, best.score)),
-      margin: Math.max(0, best.score - secondScore)
+      margin: Math.max(0, best.score - secondScore),
+      secondChord: secondChord,
+      secondScore: Math.round(Math.max(0, secondScore) * 100) / 100
     };
   }
 
@@ -160,7 +179,14 @@
    */
   function detectLiveChord(dbArray, sampleRate, fftSize, minDb, includeSevenths) {
     var gate = typeof minDb === "number" && isFinite(minDb) ? minDb : DEFAULT_MIN_DB;
-    var silent = { chord: "N", confidence: 0, margin: 0 };
+    var silent = {
+      chord: "N",
+      confidence: 0,
+      margin: 0,
+      secondChord: null,
+      secondScore: 0,
+      chroma: new Float32Array(12)
+    };
     if (!dbArray || !sampleRate || !fftSize) return silent;
     var binHz = sampleRate / fftSize;
     var minBin = Math.max(1, Math.ceil(65 / binHz));
@@ -179,10 +205,17 @@
         magnitudes[bin] = Math.pow(10, db / 20);
       }
     }
-    return matchChord(
-      spectrumToChroma(magnitudes, sampleRate, fftSize),
-      includeSevenths === true
-    );
+    var spectrumChroma = spectrumToChroma(magnitudes, sampleRate, fftSize);
+    var chromaVector = spectrumChroma && spectrumChroma.length === 12
+      ? normalizeL2(Array.prototype.slice.call(spectrumChroma))
+      : new Array(12).fill(0);
+    var result = matchChord(chromaVector, includeSevenths === true);
+    result.chroma = result.chord === "N"
+      ? new Float32Array(12)
+      : Float32Array.from(chromaVector.map(function (value) {
+          return Math.max(0, Math.min(1, value));
+        }));
+    return result;
   }
 
   /* FFT Radix-2 iterativa (Cooley–Tukey), janela de Hann. */
