@@ -62,6 +62,22 @@
       border-color: var(--accent);
       color: #102016;
     }
+    .sensitivity { margin-top: 1rem; }
+    .sensitivity label { display: block; font-weight: 700; }
+    .sensitivity input[type="range"] {
+      width: 100%;
+      min-height: 46px;
+      margin: 0;
+      accent-color: var(--accent);
+      touch-action: pan-y;
+    }
+    .sensitivity-ends {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      color: var(--muted);
+      font-size: .85rem;
+    }
     input[type="text"] {
       width: 100%;
       min-height: 46px;
@@ -213,6 +229,14 @@
         <button type="button" id="mic-stop" disabled>Parar</button>
       </div>
       <p class="status" id="mic-status">Toque em começar e toque um acorde limpo.</p>
+      <div class="sensitivity">
+        <label for="minDbSlider">Sensibilidade (gate): <span id="minDbValue">-68 dB</span></label>
+        <input type="range" id="minDbSlider" min="-78" max="-48" step="1" value="-68">
+        <div class="sensitivity-ends" aria-hidden="true">
+          <span>Mais sensível</span>
+          <span>Menos ruído</span>
+        </div>
+      </div>
       <div id="mic-timeline"></div>
       <label>
         <span class="meta">Título da captura (opcional)</span>
@@ -273,11 +297,21 @@
 
       var STORAGE_KEY = "acordes-pwa:sessions";
       var SEVENTHS_KEY = "acordes-pwa:includeSevenths";
+      var MIN_DB_KEY = "acordes-pwa:minDb";
       var includeSevenths = false;
       try {
         includeSevenths = localStorage.getItem(SEVENTHS_KEY) === "true";
       } catch (error) {
         includeSevenths = false;
+      }
+      var minDb = -68;
+      try {
+        var savedMinDb = Number(localStorage.getItem(MIN_DB_KEY));
+        if (!isNaN(savedMinDb) && savedMinDb >= -78 && savedMinDb <= -48) {
+          minDb = savedMinDb;
+        }
+      } catch (error) {
+        minDb = -68;
       }
       var activeTab = "mic";
       var currentResult = null;
@@ -340,6 +374,27 @@
         }
       });
       renderSeventhsToggle();
+
+      function renderMinDb() {
+        $("minDbSlider").value = String(minDb);
+        $("minDbValue").textContent = minDb + " dB";
+      }
+
+      $("minDbSlider").addEventListener("input", function (event) {
+        var value = Number(event.target.value);
+        if (!isNaN(value) && value >= -78 && value <= -48) {
+          minDb = value;
+          $("minDbValue").textContent = minDb + " dB";
+        }
+      });
+      $("minDbSlider").addEventListener("change", function () {
+        try {
+          localStorage.setItem(MIN_DB_KEY, String(minDb));
+        } catch (error) {
+          // A sensibilidade vale para esta sessão mesmo sem armazenamento.
+        }
+      });
+      renderMinDb();
 
       function loadSessions() {
         try {
@@ -623,7 +678,7 @@
           dbArray,
           mic.audioCtx.sampleRate,
           mic.analyser.fftSize,
-          -68,
+          minDb,
           includeSevenths
         );
         var stable = stabilize(detection);
