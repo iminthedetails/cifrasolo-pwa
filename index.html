@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#101613">
+  <meta name="theme-color" content="#141210">
   <meta name="description" content="Detecção local de acordes acústicos pelo microfone ou arquivo de áudio.">
   <title>Acordes Acústicos</title>
   <link rel="manifest" href="manifest.webmanifest">
@@ -12,25 +12,27 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg: #101613;
-      --surface: #18211c;
-      --surface-2: #202b24;
-      --text: #f2f5f1;
-      --muted: #aebbb2;
-      --accent: #8fd19a;
-      --accent-strong: #b7e4bf;
-      --danger: #ff9b8a;
-      --border: #314239;
-      --radius: 18px;
+      --bg: #141210;
+      --surface: #1d1916;
+      --surface2: #26201c;
+      --line: #3a312a;
+      --text: #f4efe8;
+      --muted: #b8aba0;
+      --faint: #8f8277;
+      --accent: #e6a957;
+      --accent-ink: #1c1308;
+      --accent-soft: rgba(230, 169, 87, 0.14);
+      --ok: #52c48a;
+      --danger: #e57a72;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --radius: 14px;
     }
     * { box-sizing: border-box; }
     html { background: var(--bg); }
     body {
       margin: 0;
       min-height: 100vh;
-      background:
-        radial-gradient(circle at top right, rgba(143, 209, 154, .16), transparent 34rem),
-        var(--bg);
+      background: linear-gradient(180deg, #241c15 0, var(--bg) 340px);
       color: var(--text);
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
       line-height: 1.45;
@@ -38,9 +40,9 @@
     button, input { font: inherit; }
     button, .file-button {
       min-height: 46px;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      background: var(--surface-2);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--surface2);
       color: var(--text);
       padding: .65rem 1rem;
       cursor: pointer;
@@ -51,7 +53,7 @@
     button.primary {
       background: var(--accent);
       border-color: var(--accent);
-      color: #102016;
+      color: var(--accent-ink);
       font-weight: 750;
     }
     button.danger { color: var(--danger); }
@@ -60,7 +62,7 @@
     button.sevenths-toggle[aria-pressed="true"] {
       background: var(--accent);
       border-color: var(--accent);
-      color: #102016;
+      color: var(--accent-ink);
     }
     .sensitivity { margin-top: 1rem; }
     .sensitivity label { display: block; font-weight: 700; }
@@ -83,14 +85,14 @@
     button.debug-toggle[aria-pressed="true"] {
       background: var(--accent);
       border-color: var(--accent);
-      color: #102016;
+      color: var(--accent-ink);
     }
     .debug-panel {
       margin-top: .8rem;
       padding: .8rem;
-      border: 1px solid var(--border);
+      border: 1px solid var(--line);
       border-radius: 14px;
-      background: #0c100e;
+      background: var(--bg);
     }
     .chroma-grid {
       display: grid;
@@ -112,17 +114,17 @@
       max-width: 28px;
       height: 92px;
       overflow: hidden;
-      border: 1px solid var(--border);
+      border: 1px solid var(--line);
       border-radius: 7px 7px 3px 3px;
       background: var(--surface);
     }
     .chroma-bar {
       width: 100%;
       height: 0%;
-      background: #5da66e;
+      background: rgba(230, 169, 87, 0.45);
       transition: height .12s linear;
     }
-    .chroma-bar.strong { background: var(--accent-strong); }
+    .chroma-bar.strong { background: var(--accent); }
     .chroma-note {
       color: var(--muted);
       font-size: .68rem;
@@ -140,11 +142,12 @@
 
     .tuner-display { text-align: center; padding: 1rem .5rem .6rem; }
     .tuner-note {
+      font-family: var(--mono);
       font-size: clamp(4.5rem, 24vw, 8rem);
       line-height: 1;
       font-weight: 850;
       letter-spacing: -.06em;
-      color: var(--accent-strong);
+      color: var(--accent);
       min-height: 1em;
     }
     .tuner-meta {
@@ -159,9 +162,9 @@
       position: relative;
       height: 22px;
       margin: 1rem .4rem .35rem;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      background: linear-gradient(90deg, rgba(255,155,138,.22), #0c100e 42%, rgba(143,209,154,.3) 50%, #0c100e 58%, rgba(255,155,138,.22));
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: linear-gradient(90deg, rgba(229,122,114,.22), var(--bg) 42%, rgba(82,196,138,.3) 50%, var(--bg) 58%, rgba(229,122,114,.22));
     }
     .cents-center {
       position: absolute;
@@ -184,7 +187,7 @@
       transform: translate(-50%, -50%);
       transition: left .08s linear, background .08s linear;
     }
-    .cents-marker.in-tune { background: #55d66f; }
+    .cents-marker.in-tune { background: var(--ok); }
     .cents-ends {
       display: flex;
       justify-content: space-between;
@@ -195,9 +198,9 @@
     input[type="text"] {
       width: 100%;
       min-height: 46px;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      background: #0c100e;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: var(--bg);
       color: var(--text);
       padding: .65rem .8rem;
     }
@@ -217,23 +220,23 @@
       top: .5rem;
       z-index: 2;
       padding: .35rem;
-      border: 1px solid var(--border);
-      border-radius: 999px;
-      background: rgba(16, 22, 19, .92);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: rgba(20, 18, 16, .92);
       backdrop-filter: blur(12px);
     }
     .tabs button { border-color: transparent; background: transparent; padding-inline: .35rem; }
     .tabs button[aria-selected="true"] {
       background: var(--accent);
-      color: #102016;
+      color: var(--accent-ink);
       font-weight: 750;
     }
     .card {
       margin-top: 1rem;
       padding: 1rem;
-      border: 1px solid var(--border);
+      border: 1px solid var(--line);
       border-radius: var(--radius);
-      background: rgba(24, 33, 28, .94);
+      background: rgba(29, 25, 22, .94);
       box-shadow: 0 18px 50px rgba(0,0,0,.22);
     }
     .card h2 { margin: 0 0 .75rem; font-size: 1.15rem; }
@@ -252,20 +255,20 @@
       line-height: 1;
       font-weight: 850;
       letter-spacing: -.06em;
-      color: var(--accent-strong);
+      color: var(--accent);
       min-height: 1em;
     }
     .confidence {
       height: 12px;
       overflow: hidden;
-      border-radius: 999px;
-      background: #0c100e;
-      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--line);
     }
     .confidence > div {
       height: 100%;
       width: 0;
-      background: linear-gradient(90deg, #5da66e, var(--accent-strong));
+      background: linear-gradient(90deg, #b57f36, var(--accent));
       transition: width .2s ease;
     }
     .confidence-text { text-align: center; color: var(--muted); margin-top: .4rem; }
@@ -276,9 +279,9 @@
       gap: 1rem;
       align-items: center;
       padding: .7rem .2rem;
-      border-top: 1px solid rgba(49, 66, 57, .75);
+      border-top: 1px solid var(--line);
     }
-    .timeline .chord-name { font-size: 1.35rem; font-weight: 800; color: var(--accent-strong); }
+    .timeline .chord-name { font-size: 1.35rem; font-weight: 800; color: var(--accent); }
     .time, .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
     .empty { color: var(--muted); padding: .8rem 0 .2rem; }
     .file-button {
@@ -304,6 +307,14 @@
     }
     .history-actions { display: flex; gap: .45rem; flex: 0 0 auto; }
     .history-actions button { min-height: 46px; padding-inline: .75rem; }
+    .live-chord .chord, .timeline .time, .timeline .chord-name,
+    .chroma-note, .debug-telemetry, .tuner-note, .tuner-meta,
+    .cents-ends, .transpose-value {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+    }
+    .sensitivity-ends, .cents-ends { color: var(--faint); }
+    .chroma-track { background: var(--accent-soft); }
     footer { color: var(--muted); font-size: .9rem; padding: 1.2rem .2rem 0; }
     [hidden] { display: none !important; }
     @media (max-width: 520px) {
@@ -327,7 +338,7 @@
       <button type="button" data-tab="tuner" aria-selected="false">Afinador</button>
     </nav>
 
-    <div class="row sevenths-row">
+    <div class="row sevenths-row" id="sevenths-row">
       <button type="button" class="sevenths-toggle" id="sevenths-toggle" aria-pressed="false">Detectar 7 / m7</button>
     </div>
 
@@ -513,6 +524,8 @@
           document.querySelector('[data-tab="' + name + '"]')
             .setAttribute("aria-selected", name === tab ? "true" : "false");
         });
+        $("sevenths-row").hidden = !(tab === "mic" || tab === "file");
+        $("result-card").hidden = tab === "tuner";
         if (changed) window.scrollTo(0, 0);
       }
 

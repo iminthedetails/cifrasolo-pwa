@@ -1,18 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Acordes Acústicos">
-  <rect width="512" height="512" rx="112" fill="#101613"/>
-  <circle cx="256" cy="256" r="178" fill="none" stroke="#314239" stroke-width="22"/>
-  <g stroke="#8fd19a" stroke-width="13" stroke-linecap="round">
-    <path d="M176 116v280"/>
-    <path d="M229 116v280"/>
-    <path d="M283 116v280"/>
-    <path d="M336 116v280"/>
+  <rect width="512" height="512" rx="96" fill="#141210"/>
+  <path d="M256 70 C370 70 438 158 438 252 C438 348 348 418 256 452 C164 418 74 348 74 252 C74 158 142 70 256 70 Z"
+        fill="none" stroke="#e6a957" stroke-width="22" stroke-linejoin="round"/>
+  <g stroke="#e6a957" stroke-width="13" stroke-linecap="round">
+    <path d="M206 158v196"/>
+    <path d="M256 146v232"/>
+    <path d="M306 158v196"/>
   </g>
-  <g stroke="#314239" stroke-width="10" stroke-linecap="round">
-    <path d="M148 176h216"/>
-    <path d="M148 256h216"/>
-    <path d="M148 336h216"/>
+  <g stroke="#3a312a" stroke-width="10" stroke-linecap="round">
+    <path d="M182 222h148"/>
+    <path d="M190 302h132"/>
   </g>
-  <circle cx="176" cy="216" r="27" fill="#b7e4bf"/>
-  <circle cx="283" cy="216" r="27" fill="#b7e4bf"/>
-  <circle cx="336" cy="296" r="27" fill="#b7e4bf"/>
+  <circle cx="206" cy="262" r="24" fill="#e6a957"/>
+  <circle cx="306" cy="262" r="24" fill="#e6a957"/>
 </svg>
