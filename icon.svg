@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Acordes Acústicos">
+  <rect width="512" height="512" rx="112" fill="#101613"/>
+  <circle cx="256" cy="256" r="178" fill="none" stroke="#314239" stroke-width="22"/>
+  <g stroke="#8fd19a" stroke-width="13" stroke-linecap="round">
+    <path d="M176 116v280"/>
+    <path d="M229 116v280"/>
+    <path d="M283 116v280"/>
+    <path d="M336 116v280"/>
+  </g>
+  <g stroke="#314239" stroke-width="10" stroke-linecap="round">
+    <path d="M148 176h216"/>
+    <path d="M148 256h216"/>
+    <path d="M148 336h216"/>
+  </g>
+  <circle cx="176" cy="216" r="27" fill="#b7e4bf"/>
+  <circle cx="283" cy="216" r="27" fill="#b7e4bf"/>
+  <circle cx="336" cy="296" r="27" fill="#b7e4bf"/>
+</svg>

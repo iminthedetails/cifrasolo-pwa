@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101613">
+  <meta name="description" content="Detecção local de acordes acústicos pelo microfone ou arquivo de áudio.">
+  <title>Acordes Acústicos</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #101613;
+      --surface: #18211c;
+      --surface-2: #202b24;
+      --text: #f2f5f1;
+      --muted: #aebbb2;
+      --accent: #8fd19a;
+      --accent-strong: #b7e4bf;
+      --danger: #ff9b8a;
+      --border: #314239;
+      --radius: 18px;
+    }
+    * { box-sizing: border-box; }
+    html { background: var(--bg); }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(circle at top right, rgba(143, 209, 154, .16), transparent 34rem),
+        var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      line-height: 1.45;
+    }
+    button, input { font: inherit; }
+    button, .file-button {
+      min-height: 46px;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: var(--surface-2);
+      color: var(--text);
+      padding: .65rem 1rem;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:active, .file-button:active { transform: translateY(1px); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    button.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #102016;
+      font-weight: 750;
+    }
+    button.danger { color: var(--danger); }
+    input[type="text"] {
+      width: 100%;
+      min-height: 46px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: #0c100e;
+      color: var(--text);
+      padding: .65rem .8rem;
+    }
+    .app {
+      width: min(760px, 100%);
+      margin: 0 auto;
+      padding: max(1rem, env(safe-area-inset-top)) 1rem max(1.5rem, env(safe-area-inset-bottom));
+    }
+    header { padding: .4rem 0 1rem; }
+    h1 { margin: 0; font-size: clamp(1.7rem, 7vw, 2.6rem); letter-spacing: -.04em; }
+    .subtitle { color: var(--muted); margin: .35rem 0 0; }
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: .45rem;
+      position: sticky;
+      top: .5rem;
+      z-index: 2;
+      padding: .35rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: rgba(16, 22, 19, .92);
+      backdrop-filter: blur(12px);
+    }
+    .tabs button { border-color: transparent; background: transparent; padding-inline: .35rem; }
+    .tabs button[aria-selected="true"] {
+      background: var(--accent);
+      color: #102016;
+      font-weight: 750;
+    }
+    .card {
+      margin-top: 1rem;
+      padding: 1rem;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: rgba(24, 33, 28, .94);
+      box-shadow: 0 18px 50px rgba(0,0,0,.22);
+    }
+    .card h2 { margin: 0 0 .75rem; font-size: 1.15rem; }
+    .row { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+    .row > * { flex: 1 1 auto; }
+    .row .compact { flex: 0 0 auto; }
+    .status { color: var(--muted); min-height: 1.45em; margin: .75rem 0 0; }
+    .status.error { color: var(--danger); }
+    .live-chord {
+      text-align: center;
+      padding: 1.2rem .5rem .8rem;
+    }
+    .live-chord .label { color: var(--muted); text-transform: uppercase; letter-spacing: .12em; font-size: .78rem; }
+    .live-chord .chord {
+      font-size: clamp(4.5rem, 24vw, 8rem);
+      line-height: 1;
+      font-weight: 850;
+      letter-spacing: -.06em;
+      color: var(--accent-strong);
+      min-height: 1em;
+    }
+    .confidence {
+      height: 12px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: #0c100e;
+      border: 1px solid var(--border);
+    }
+    .confidence > div {
+      height: 100%;
+      width: 0;
+      background: linear-gradient(90deg, #5da66e, var(--accent-strong));
+      transition: width .2s ease;
+    }
+    .confidence-text { text-align: center; color: var(--muted); margin-top: .4rem; }
+    .timeline, .history { list-style: none; padding: 0; margin: .8rem 0 0; }
+    .timeline li, .history li {
+      display: flex;
+      justify-content: space-between;
+      gap: 1rem;
+      align-items: center;
+      padding: .7rem .2rem;
+      border-top: 1px solid rgba(49, 66, 57, .75);
+    }
+    .timeline .chord-name { font-size: 1.35rem; font-weight: 800; color: var(--accent-strong); }
+    .time, .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
+    .empty { color: var(--muted); padding: .8rem 0 .2rem; }
+    .file-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      font-weight: 700;
+    }
+    .visually-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0 0 0 0);
+      white-space: nowrap;
+    }
+    .transpose-value {
+      min-width: 3.5rem;
+      text-align: center;
+      font-weight: 800;
+      font-variant-numeric: tabular-nums;
+    }
+    .history-actions { display: flex; gap: .45rem; flex: 0 0 auto; }
+    .history-actions button { min-height: 46px; padding-inline: .75rem; }
+    footer { color: var(--muted); font-size: .9rem; padding: 1.2rem .2rem 0; }
+    [hidden] { display: none !important; }
+    @media (max-width: 520px) {
+      .history li { align-items: flex-start; flex-direction: column; }
+      .history-actions { width: 100%; }
+      .history-actions button { flex: 1; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <h1>Acordes Acústicos</h1>
+      <p class="subtitle">Violão ou piano, direto no aparelho. Nada sai do navegador.</p>
+    </header>
+
+    <nav class="tabs" aria-label="Modos">
+      <button type="button" data-tab="mic" aria-selected="true">Microfone</button>
+      <button type="button" data-tab="file" aria-selected="false">Arquivo</button>
+      <button type="button" data-tab="history" aria-selected="false">Repertório</button>
+    </nav>
+
+    <section class="card" id="panel-mic" aria-labelledby="mic-title">
+      <h2 id="mic-title">Microfone ao vivo</h2>
+      <div class="live-chord" aria-live="polite">
+        <div class="label">Acorde atual</div>
+        <div class="chord" id="live-chord">—</div>
+        <div class="confidence" aria-hidden="true"><div id="confidence-fill"></div></div>
+        <div class="confidence-text" id="confidence-text">Confiança —</div>
+      </div>
+      <div class="row">
+        <button type="button" class="primary" id="mic-start">Começar a ouvir</button>
+        <button type="button" id="mic-stop" disabled>Parar</button>
+      </div>
+      <p class="status" id="mic-status">Toque em começar e toque um acorde limpo.</p>
+      <div id="mic-timeline"></div>
+      <label>
+        <span class="meta">Título da captura (opcional)</span>
+        <input type="text" id="mic-title-input" maxlength="120" placeholder="Ex.: ideia no violão">
+      </label>
+      <div class="row" style="margin-top:.7rem">
+        <button type="button" id="mic-save" disabled>Salvar captura no histórico</button>
+      </div>
+    </section>
+
+    <section class="card" id="panel-file" aria-labelledby="file-title" hidden>
+      <h2 id="file-title">Arquivo local</h2>
+      <p class="meta">MP3, WAV, M4A ou OGG. A análise roda neste aparelho.</p>
+      <label class="file-button" for="audio-file">Escolher áudio</label>
+      <input class="visually-hidden" type="file" id="audio-file" accept="audio/*,.mp3,.wav,.m4a,.ogg">
+      <p class="status" id="file-status">Nenhum arquivo escolhido.</p>
+    </section>
+
+    <section class="card" id="panel-history" aria-labelledby="history-title" hidden>
+      <h2 id="history-title">Repertório local</h2>
+      <div id="history-list"></div>
+    </section>
+
+    <section class="card" id="result-card" aria-labelledby="result-title">
+      <h2 id="result-title">Resultado</h2>
+      <div id="result-summary" class="meta">Nenhuma sessão carregada.</div>
+      <div id="result-timeline"></div>
+
+      <h3>Transposição</h3>
+      <div class="row">
+        <button type="button" class="compact" id="transpose-down" aria-label="Descer um semitom">−1</button>
+        <div class="transpose-value" id="transpose-value">0</div>
+        <button type="button" class="compact" id="transpose-up" aria-label="Subir um semitom">+1</button>
+        <button type="button" id="transpose-reset">Resetar</button>
+      </div>
+
+      <h3>Ações</h3>
+      <div class="row">
+        <button type="button" id="save-result" disabled>Salvar no histórico</button>
+        <button type="button" id="copy-result" disabled>Copiar cifra</button>
+        <button type="button" id="export-result" disabled>Exportar JSON</button>
+        <label class="file-button" for="import-file">Importar JSON</label>
+        <input class="visually-hidden" type="file" id="import-file" accept="application/json,.json">
+      </div>
+      <p class="status" id="result-status" aria-live="polite"></p>
+    </section>
+
+    <footer>
+      A detecção funciona melhor em arranjos acústicos limpos de violão ou piano.
+      Afinação alternativa ou capotraste pode ser compensada pela transposição.
+    </footer>
+  </main>
+
+  <script src="chords.js"></script>
+  <script>
+    (function () {
+      "use strict";
+
+      var STORAGE_KEY = "acordes-pwa:sessions";
+      var activeTab = "mic";
+      var currentResult = null;
+      var currentSavedId = null;
+
+      var mic = {
+        stream: null,
+        audioCtx: null,
+        analyser: null,
+        timer: null,
+        startedAt: 0,
+        buffer: [],
+        stabilized: { chord: "N", confidence: 0 },
+        segments: [],
+        openSegment: null
+      };
+
+      function $(id) { return document.getElementById(id); }
+
+      function esc(value) {
+        return String(value == null ? "" : value)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function showTab(tab) {
+        var changed = activeTab !== tab;
+        activeTab = tab;
+        ["mic", "file", "history"].forEach(function (name) {
+          $("panel-" + name).hidden = name !== tab;
+          document.querySelector('[data-tab="' + name + '"]')
+            .setAttribute("aria-selected", name === tab ? "true" : "false");
+        });
+        if (changed) window.scrollTo(0, 0);
+      }
+
+      document.querySelectorAll("[data-tab]").forEach(function (button) {
+        button.addEventListener("click", function () {
+          showTab(button.getAttribute("data-tab"));
+        });
+      });
+
+      function loadSessions() {
+        try {
+          var parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+          return Array.isArray(parsed) ? parsed.filter(function (item) {
+            return item && item.id && Chords.parseSessionJson(item.result);
+          }) : [];
+        } catch (error) {
+          return [];
+        }
+      }
+
+      function persistSessions(sessions) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(sessions));
+          return true;
+        } catch (error) {
+          setResultStatus("Não consegui salvar: armazenamento local indisponível ou cheio.", true);
+          return false;
+        }
+      }
+
+      function timelineHtml(segments, transpose) {
+        if (!segments || !segments.length) {
+          return '<div class="empty">Nenhum acorde detectado ainda.</div>';
+        }
+        return '<ol class="timeline">' + segments.map(function (segment) {
+          var chord = Chords.transposeChord(segment.chord, transpose || 0);
+          return "<li>" +
+            '<span class="time">' + esc(Chords.formatTime(segment.start)) +
+              "–" + esc(Chords.formatTime(segment.end)) + "</span>" +
+            '<span class="chord-name">' + esc(chord) + "</span>" +
+            '<span class="meta">' + esc(Math.round(segment.confidence * 100)) + "%</span>" +
+            "</li>";
+        }).join("") + "</ol>";
+      }
+
+      function setResultStatus(message, isError) {
+        var el = $("result-status");
+        el.textContent = message || "";
+        el.classList.toggle("error", Boolean(isError));
+      }
+
+      function renderResult() {
+        var hasResult = Boolean(currentResult);
+        ["save-result", "copy-result", "export-result"].forEach(function (id) {
+          $(id).disabled = !hasResult;
+        });
+        if (!hasResult) {
+          $("result-summary").textContent = "Nenhuma sessão carregada.";
+          $("result-timeline").innerHTML = "";
+          $("transpose-value").textContent = "0";
+          return;
+        }
+        $("result-summary").textContent =
+          currentResult.title + " · " +
+          (currentResult.source === "mic" ? "microfone" : "arquivo") + " · " +
+          Chords.formatTime(currentResult.durationSec);
+        $("result-timeline").innerHTML =
+          timelineHtml(currentResult.segments, currentResult.transpose);
+        $("transpose-value").textContent =
+          (currentResult.transpose > 0 ? "+" : "") + currentResult.transpose;
+      }
+
+      function setResult(result, savedId) {
+        currentResult = result ? Chords.parseSessionJson(result) : null;
+        currentSavedId = savedId || null;
+        renderResult();
+      }
+
+      function saveCurrentResult() {
+        if (!currentResult) return;
+        var sessions = loadSessions();
+        var now = new Date().toISOString();
+        if (currentSavedId) {
+          sessions = sessions.map(function (item) {
+            return item.id === currentSavedId
+              ? { id: item.id, savedAt: item.savedAt, updatedAt: now, result: currentResult }
+              : item;
+          });
+        } else {
+          currentSavedId = "s-" + Date.now().toString(36) + "-" +
+            Math.random().toString(36).slice(2, 8);
+          sessions.unshift({
+            id: currentSavedId,
+            savedAt: now,
+            updatedAt: now,
+            result: currentResult
+          });
+        }
+        if (persistSessions(sessions)) {
+          renderHistory();
+          setResultStatus("Sessão salva no repertório local.");
+        }
+      }
+
+      function renderHistory() {
+        var sessions = loadSessions();
+        if (!sessions.length) {
+          $("history-list").innerHTML =
+            '<div class="empty">Nenhuma sessão salva ainda.</div>';
+          return;
+        }
+        $("history-list").innerHTML = '<ul class="history">' + sessions.map(function (item) {
+          var result = Chords.parseSessionJson(item.result);
+          var date = item.savedAt ? new Date(item.savedAt).toLocaleDateString("pt-BR") : "";
+          return "<li><div><strong>" + esc(result.title) + "</strong>" +
+            '<div class="meta">' + esc(date) + " · " +
+            esc(result.segments.length) + " acordes · " +
+            esc(Chords.formatTime(result.durationSec)) + "</div></div>" +
+            '<div class="history-actions">' +
+            '<button type="button" data-open="' + esc(item.id) + '">Abrir</button>' +
+            '<button type="button" class="danger" data-delete="' + esc(item.id) + '">Excluir</button>' +
+            "</div></li>";
+        }).join("") + "</ul>";
+
+        $("history-list").querySelectorAll("[data-open]").forEach(function (button) {
+          button.addEventListener("click", function () {
+            var id = button.getAttribute("data-open");
+            var found = loadSessions().filter(function (item) { return item.id === id; })[0];
+            if (found) {
+              setResult(found.result, found.id);
+              setResultStatus("Sessão aberta.");
+              $("result-card").scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+          });
+        });
+        $("history-list").querySelectorAll("[data-delete]").forEach(function (button) {
+          button.addEventListener("click", function () {
+            var id = button.getAttribute("data-delete");
+            var sessions = loadSessions().filter(function (item) { return item.id !== id; });
+            if (persistSessions(sessions)) {
+              if (currentSavedId === id) currentSavedId = null;
+              renderHistory();
+              setResultStatus("Sessão excluída.");
+            }
+          });
+        });
+      }
+
+      function changeTranspose(delta) {
+        if (!currentResult) return;
+        currentResult.transpose = delta === null
+          ? 0
+          : Math.max(-11, Math.min(11, currentResult.transpose + delta));
+        renderResult();
+        if (currentSavedId) {
+          var sessions = loadSessions().map(function (item) {
+            if (item.id !== currentSavedId) return item;
+            var result = Chords.parseSessionJson(item.result);
+            result.transpose = currentResult.transpose;
+            return {
+              id: item.id,
+              savedAt: item.savedAt,
+              updatedAt: new Date().toISOString(),
+              result: result
+            };
+          });
+          persistSessions(sessions);
+        }
+      }
+
+      $("transpose-down").addEventListener("click", function () { changeTranspose(-1); });
+      $("transpose-up").addEventListener("click", function () { changeTranspose(1); });
+      $("transpose-reset").addEventListener("click", function () { changeTranspose(null); });
+      $("save-result").addEventListener("click", saveCurrentResult);
+
+      $("copy-result").addEventListener("click", function () {
+        if (!currentResult) return;
+        var text = Chords.exportChordText(currentResult);
+        function fallback() {
+          var textarea = document.createElement("textarea");
+          textarea.value = text;
+          textarea.setAttribute("readonly", "");
+          textarea.style.position = "fixed";
+          textarea.style.opacity = "0";
+          document.body.appendChild(textarea);
+          textarea.select();
+          var copied = false;
+          try { copied = document.execCommand("copy"); } catch (error) { copied = false; }
+          textarea.remove();
+          setResultStatus(copied ? "Cifra copiada." : "Não consegui copiar automaticamente.", !copied);
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            setResultStatus("Cifra copiada.");
+          }).catch(fallback);
+        } else {
+          fallback();
+        }
+      });
+
+      $("export-result").addEventListener("click", function () {
+        if (!currentResult) return;
+        var blob = new Blob([JSON.stringify(currentResult, null, 2)], {
+          type: "application/json"
+        });
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement("a");
+        link.href = url;
+        link.download = "acordes-sessao.json";
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        setResultStatus("JSON exportado.");
+      });
+
+      $("import-file").addEventListener("change", function (event) {
+        var file = event.target.files && event.target.files[0];
+        event.target.value = "";
+        if (!file) return;
+        file.text().then(function (text) {
+          var parsed = Chords.parseSessionJson(text);
+          if (!parsed) {
+            setResultStatus("Arquivo JSON inválido ou fora do schema v1.", true);
+            return;
+          }
+          setResult(parsed, null);
+          setResultStatus("Sessão importada. Salve se quiser manter no repertório.");
+        }).catch(function () {
+          setResultStatus("Não consegui ler o arquivo importado.", true);
+        });
+      });
+
+      function micElapsed() {
+        return mic.startedAt ? (performance.now() - mic.startedAt) / 1000 : 0;
+      }
+
+      function closeOpenSegment(end) {
+        if (!mic.openSegment) return;
+        mic.openSegment.end = Math.max(mic.openSegment.start, end);
+        if (mic.openSegment.end - mic.openSegment.start >= 0.25) {
+          mic.segments.push(mic.openSegment);
+        }
+        mic.openSegment = null;
+      }
+
+      function renderMicTimeline() {
+        var segments = mic.segments.slice();
+        if (mic.openSegment) {
+          segments.push({
+            start: mic.openSegment.start,
+            end: micElapsed(),
+            chord: mic.openSegment.chord,
+            confidence: mic.openSegment.confidence
+          });
+        }
+        $("mic-timeline").innerHTML = timelineHtml(segments, 0);
+        $("mic-save").disabled = !segments.length;
+      }
+
+      function stabilize(detection) {
+        mic.buffer.push(detection);
+        if (mic.buffer.length > 3) mic.buffer.shift();
+        if (mic.buffer.length < 3) return mic.stabilized;
+        var counts = {};
+        mic.buffer.forEach(function (item) {
+          counts[item.chord] = (counts[item.chord] || 0) + 1;
+        });
+        var winner = null;
+        Object.keys(counts).forEach(function (chord) {
+          if (!winner || counts[chord] > counts[winner]) winner = chord;
+        });
+        if (counts[winner] < 2) return mic.stabilized;
+        var matching = mic.buffer.filter(function (item) { return item.chord === winner; });
+        mic.stabilized = {
+          chord: winner,
+          confidence: matching.reduce(function (sum, item) {
+            return sum + item.confidence;
+          }, 0) / matching.length
+        };
+        return mic.stabilized;
+      }
+
+      function sampleMicrophone() {
+        if (!mic.analyser || !mic.audioCtx) return;
+        var dbArray = new Float32Array(mic.analyser.frequencyBinCount);
+        mic.analyser.getFloatFrequencyData(dbArray);
+        var detection = Chords.detectLiveChord(
+          dbArray,
+          mic.audioCtx.sampleRate,
+          mic.analyser.fftSize,
+          -68
+        );
+        var stable = stabilize(detection);
+        var elapsed = micElapsed();
+
+        $("live-chord").textContent = stable.chord === "N" ? "—" : stable.chord;
+        var percent = stable.chord === "N" ? 0 : Math.round(stable.confidence * 100);
+        $("confidence-fill").style.width = percent + "%";
+        $("confidence-text").textContent =
+          stable.chord === "N" ? "Confiança —" : "Confiança " + percent + "%";
+
+        var openChord = mic.openSegment ? mic.openSegment.chord : null;
+        if (stable.chord !== openChord) {
+          closeOpenSegment(elapsed);
+          if (stable.chord !== "N") {
+            mic.openSegment = {
+              start: elapsed,
+              end: elapsed,
+              chord: stable.chord,
+              confidence: stable.confidence
+            };
+          }
+        } else if (mic.openSegment) {
+          mic.openSegment.confidence =
+            (mic.openSegment.confidence + stable.confidence) / 2;
+        }
+        renderMicTimeline();
+      }
+
+      function buildMicResult() {
+        var segments = mic.segments.map(function (segment) {
+          return {
+            start: Math.round(segment.start * 1000) / 1000,
+            end: Math.round(segment.end * 1000) / 1000,
+            chord: segment.chord,
+            confidence: Math.round(segment.confidence * 1000) / 1000
+          };
+        });
+        if (mic.openSegment) {
+          segments.push({
+            start: Math.round(mic.openSegment.start * 1000) / 1000,
+            end: Math.round(micElapsed() * 1000) / 1000,
+            chord: mic.openSegment.chord,
+            confidence: Math.round(mic.openSegment.confidence * 1000) / 1000
+          });
+        }
+        return {
+          version: 1,
+          source: "mic",
+          title: $("mic-title-input").value.trim() || "Captura pelo microfone",
+          durationSec: Math.round(micElapsed() * 1000) / 1000,
+          transpose: 0,
+          segments: segments.filter(function (segment) {
+            return segment.end > segment.start;
+          })
+        };
+      }
+
+      async function startMicrophone() {
+        var status = $("mic-status");
+        status.classList.remove("error");
+        try {
+          var AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !AudioContextClass) {
+            throw new Error("Microfone não suportado neste navegador.");
+          }
+          mic.audioCtx = new AudioContextClass();
+          await mic.audioCtx.resume();
+          mic.stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false
+            }
+          });
+          var source = mic.audioCtx.createMediaStreamSource(mic.stream);
+          mic.analyser = mic.audioCtx.createAnalyser();
+          mic.analyser.fftSize = 16384;
+          mic.analyser.smoothingTimeConstant = 0.65;
+          source.connect(mic.analyser);
+
+          mic.startedAt = performance.now();
+          mic.buffer = [];
+          mic.stabilized = { chord: "N", confidence: 0 };
+          mic.segments = [];
+          mic.openSegment = null;
+          mic.timer = setInterval(sampleMicrophone, 250);
+          sampleMicrophone();
+
+          $("mic-start").disabled = true;
+          $("mic-stop").disabled = false;
+          status.textContent = "Ouvindo… toque um acorde por vez, deixando soar.";
+          renderMicTimeline();
+        } catch (error) {
+          await stopMicrophone(false);
+          status.textContent = "Não consegui acessar o microfone. Confira a permissão do navegador.";
+          status.classList.add("error");
+        }
+      }
+
+      async function stopMicrophone(keepResult) {
+        if (mic.timer) clearInterval(mic.timer);
+        mic.timer = null;
+        if (mic.stream) {
+          mic.stream.getTracks().forEach(function (track) { track.stop(); });
+        }
+        mic.stream = null;
+        mic.analyser = null;
+        if (mic.audioCtx) {
+          try { await mic.audioCtx.close(); } catch (error) { /* já fechado */ }
+        }
+        mic.audioCtx = null;
+        $("mic-start").disabled = false;
+        $("mic-stop").disabled = true;
+        if (keepResult && mic.startedAt) {
+          closeOpenSegment(micElapsed());
+          var result = buildMicResult();
+          setResult(result, null);
+          $("mic-status").textContent = "Captura encerrada. Confira o resultado abaixo.";
+          renderMicTimeline();
+        }
+      }
+
+      $("mic-start").addEventListener("click", startMicrophone);
+      $("mic-stop").addEventListener("click", function () { stopMicrophone(true); });
+      $("mic-save").addEventListener("click", function () {
+        var result = buildMicResult();
+        if (!result.segments.length) return;
+        setResult(result, null);
+        saveCurrentResult();
+      });
+
+      $("audio-file").addEventListener("change", function (event) {
+        var file = event.target.files && event.target.files[0];
+        event.target.value = "";
+        if (!file) return;
+        var status = $("file-status");
+        status.classList.remove("error");
+        status.textContent = "Analisando…";
+
+        // Dá um quadro para o navegador pintar "Analisando..." antes do DSP.
+        requestAnimationFrame(function () {
+          setTimeout(async function () {
+            var audioCtx = null;
+            try {
+              var AudioContextClass = window.AudioContext || window.webkitAudioContext;
+              if (!AudioContextClass) throw new Error("AudioContext não suportado.");
+              audioCtx = new AudioContextClass();
+              var arrayBuffer = await file.arrayBuffer();
+              var audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+              await audioCtx.close();
+              audioCtx = null;
+              var title = file.name.replace(/\.[^.]+$/, "") || "Arquivo de áudio";
+              var result = Chords.analyzeAudioBuffer(audioBuffer, title);
+              setResult(result, null);
+              status.textContent = result.segments.length
+                ? "Análise pronta: " + result.segments.length + " segmentos."
+                : "Análise pronta, mas nenhum acorde passou do limiar.";
+              $("result-card").scrollIntoView({ behavior: "smooth", block: "start" });
+            } catch (error) {
+              if (audioCtx) {
+                try { await audioCtx.close(); } catch (closeError) { /* já fechado */ }
+              }
+              status.textContent = "Formato não suportado ou arquivo inválido.";
+              status.classList.add("error");
+            }
+          }, 30);
+        });
+      });
+
+      renderHistory();
+      renderResult();
+
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", function () {
+          navigator.serviceWorker.register("./sw.js").catch(function () {
+            // O app continua funcionando online sem o cache offline.
+          });
+        });
+      }
+    })();
+  </script>
+</body>
+</html>
