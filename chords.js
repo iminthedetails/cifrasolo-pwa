@@ -218,6 +218,104 @@
     return result;
   }
 
+
+  /*
+   * Afinador cromático monofônico por autocorrelação normalizada.
+   * Busca apenas 65–1000 Hz, pula a descida inicial para reduzir erro de
+   * oitava e exige correlação >= 0.85 para rejeitar ruído/acordes cheios.
+   */
+  function detectPitch(buffer, sampleRate) {
+    if (!buffer || !buffer.length || !sampleRate || !isFinite(sampleRate)) return null;
+    var mean = 0;
+    var i;
+    for (i = 0; i < buffer.length; i++) mean += isFinite(buffer[i]) ? buffer[i] : 0;
+    mean /= buffer.length;
+    var sumSquares = 0;
+    var samples = new Float64Array(buffer.length);
+    for (i = 0; i < buffer.length; i++) {
+      samples[i] = (isFinite(buffer[i]) ? buffer[i] : 0) - mean;
+      sumSquares += samples[i] * samples[i];
+    }
+    var rms = Math.sqrt(sumSquares / buffer.length);
+    if (rms < 0.01) return null;
+
+    var minLag = Math.max(2, Math.floor(sampleRate / 1000));
+    var maxLag = Math.min(
+      Math.floor(buffer.length / 2),
+      Math.ceil(sampleRate / 65)
+    );
+    if (maxLag <= minLag + 1) return null;
+
+    // Diferença quadrática normalizada (YIN): o primeiro vale abaixo do
+    // limiar evita escolher múltiplos do período (erro de oitava).
+    var differences = new Float64Array(maxLag + 2);
+    var cumulative = 0;
+    for (var lag = 1; lag <= maxLag + 1; lag++) {
+      var difference = 0;
+      var limit = buffer.length - lag;
+      for (i = 0; i < limit; i++) {
+        var delta = samples[i] - samples[i + lag];
+        difference += delta * delta;
+      }
+      cumulative += difference;
+      differences[lag] = cumulative > 0
+        ? difference * lag / cumulative
+        : 1;
+    }
+
+    var bestLag = -1;
+    for (lag = minLag; lag <= maxLag; lag++) {
+      if (differences[lag] < 0.15) {
+        while (
+          lag + 1 <= maxLag &&
+          differences[lag + 1] < differences[lag]
+        ) {
+          lag++;
+        }
+        bestLag = lag;
+        break;
+      }
+    }
+    if (bestLag < 0) {
+      // Sem vale convincente: aceita só o mínimo global se ele passar no
+      // mesmo critério de confiança (1 - diferença normalizada >= 0.85).
+      bestLag = minLag;
+      for (lag = minLag + 1; lag <= maxLag; lag++) {
+        if (differences[lag] < differences[bestLag]) bestLag = lag;
+      }
+      if (differences[bestLag] > 0.15) return null;
+    }
+
+    var alpha = differences[bestLag - 1];
+    var beta = differences[bestLag];
+    var gamma = differences[bestLag + 1];
+    var shiftDenominator = alpha - 2 * beta + gamma;
+    var shift = shiftDenominator !== 0
+      ? 0.5 * (alpha - gamma) / shiftDenominator
+      : 0;
+    if (!isFinite(shift)) shift = 0;
+    shift = Math.max(-1, Math.min(1, shift));
+    var period = bestLag + shift;
+    if (!isFinite(period) || period <= 0) return null;
+    var freq = sampleRate / period;
+    return isFinite(freq) && freq >= 65 && freq <= 1000 ? freq : null;
+  }
+
+  function freqToNoteInfo(freq) {
+    if (!isFinite(freq) || freq <= 0) return null;
+    var midi = Math.round(69 + 12 * (Math.log(freq / 440) / Math.LN2));
+    var targetFreq = 440 * Math.pow(2, (midi - 69) / 12);
+    var cents = Math.round(1200 * (Math.log(freq / targetFreq) / Math.LN2));
+    cents = Math.max(-50, Math.min(50, cents));
+    return {
+      note: NOTE_NAMES[((midi % 12) + 12) % 12],
+      octave: Math.floor(midi / 12) - 1,
+      midi: midi,
+      targetFreq: targetFreq,
+      cents: cents
+    };
+  }
+
   /* FFT Radix-2 iterativa (Cooley–Tukey), janela de Hann. */
   function fftMagnitudes(frame) {
     if (!frame || !frame.length) return new Float32Array(0);
@@ -540,6 +638,8 @@
     spectrumToChroma: spectrumToChroma,
     matchChord: matchChord,
     detectLiveChord: detectLiveChord,
+    detectPitch: detectPitch,
+    freqToNoteInfo: freqToNoteInfo,
     fftMagnitudes: fftMagnitudes,
     analyzeAudioBuffer: analyzeAudioBuffer,
     smoothAndMerge: smoothAndMerge,

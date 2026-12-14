@@ -137,6 +137,61 @@
       text-align: center;
       overflow-wrap: anywhere;
     }
+
+    .tuner-display { text-align: center; padding: 1rem .5rem .6rem; }
+    .tuner-note {
+      font-size: clamp(4.5rem, 24vw, 8rem);
+      line-height: 1;
+      font-weight: 850;
+      letter-spacing: -.06em;
+      color: var(--accent-strong);
+      min-height: 1em;
+    }
+    .tuner-meta {
+      display: flex;
+      justify-content: center;
+      gap: 1.2rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      min-height: 1.45em;
+    }
+    .cents-scale {
+      position: relative;
+      height: 22px;
+      margin: 1rem .4rem .35rem;
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      background: linear-gradient(90deg, rgba(255,155,138,.22), #0c100e 42%, rgba(143,209,154,.3) 50%, #0c100e 58%, rgba(255,155,138,.22));
+    }
+    .cents-center {
+      position: absolute;
+      left: 50%;
+      top: -4px;
+      bottom: -4px;
+      width: 2px;
+      background: var(--muted);
+      transform: translateX(-50%);
+    }
+    .cents-marker {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 18px;
+      height: 18px;
+      border: 2px solid var(--text);
+      border-radius: 50%;
+      background: var(--danger);
+      transform: translate(-50%, -50%);
+      transition: left .08s linear, background .08s linear;
+    }
+    .cents-marker.in-tune { background: #55d66f; }
+    .cents-ends {
+      display: flex;
+      justify-content: space-between;
+      color: var(--muted);
+      font-size: .85rem;
+      font-variant-numeric: tabular-nums;
+    }
     input[type="text"] {
       width: 100%;
       min-height: 46px;
@@ -156,7 +211,7 @@
     .subtitle { color: var(--muted); margin: .35rem 0 0; }
     .tabs {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(4, 1fr);
       gap: .45rem;
       position: sticky;
       top: .5rem;
@@ -269,6 +324,7 @@
       <button type="button" data-tab="mic" aria-selected="true">Microfone</button>
       <button type="button" data-tab="file" aria-selected="false">Arquivo</button>
       <button type="button" data-tab="history" aria-selected="false">Repertório</button>
+      <button type="button" data-tab="tuner" aria-selected="false">Afinador</button>
     </nav>
 
     <div class="row sevenths-row">
@@ -324,6 +380,28 @@
     <section class="card" id="panel-history" aria-labelledby="history-title" hidden>
       <h2 id="history-title">Repertório local</h2>
       <div id="history-list"></div>
+    </section>
+
+
+    <section class="card" id="panel-tuner" aria-labelledby="tuner-title" hidden>
+      <h2 id="tuner-title">Afinador cromático</h2>
+      <div class="tuner-display" aria-live="polite">
+        <div class="label meta">Nota</div>
+        <div class="tuner-note" id="tuner-note">--</div>
+        <div class="tuner-meta">
+          <span id="tuner-freq">-- Hz</span>
+          <span id="tuner-cents">-- cents</span>
+        </div>
+        <div class="cents-scale" aria-hidden="true">
+          <div class="cents-center"></div>
+          <div class="cents-marker" id="cents-marker"></div>
+        </div>
+        <div class="cents-ends" aria-hidden="true"><span>-50</span><span>0</span><span>+50</span></div>
+      </div>
+      <div class="row">
+        <button type="button" class="primary" id="tuner-toggle" aria-pressed="false">Ligar afinador</button>
+      </div>
+      <p class="status" id="tuner-status">Toque uma corda por vez e deixe soar.</p>
     </section>
 
     <section class="card" id="result-card" aria-labelledby="result-title">
@@ -390,6 +468,17 @@
       var currentResult = null;
       var currentSavedId = null;
 
+      var tuner = {
+        stream: null,
+        audioCtx: null,
+        analyser: null,
+        raf: null,
+        lastVisualAt: 0,
+        lastValidAt: 0,
+        frequencies: [],
+        starting: false
+      };
+
       var mic = {
         stream: null,
         audioCtx: null,
@@ -414,9 +503,12 @@
       }
 
       function showTab(tab) {
+        var previousTab = activeTab;
         var changed = activeTab !== tab;
+        if (changed && previousTab === "mic") stopMicrophone(true);
+        if (changed && previousTab === "tuner") stopTuner();
         activeTab = tab;
-        ["mic", "file", "history"].forEach(function (name) {
+        ["mic", "file", "history", "tuner"].forEach(function (name) {
           $("panel-" + name).hidden = name !== tab;
           document.querySelector('[data-tab="' + name + '"]')
             .setAttribute("aria-selected", name === tab ? "true" : "false");
@@ -900,6 +992,10 @@
               autoGainControl: false
             }
           });
+          if (activeTab !== "mic") {
+            await stopMicrophone(false);
+            return;
+          }
           var source = mic.audioCtx.createMediaStreamSource(mic.stream);
           mic.analyser = mic.audioCtx.createAnalyser();
           mic.analyser.fftSize = 16384;
@@ -956,6 +1052,117 @@
         if (!result.segments.length) return;
         setResult(result, null);
         saveCurrentResult();
+      });
+
+
+      function clearTunerReading() {
+        tuner.frequencies = [];
+        $("tuner-note").textContent = "--";
+        $("tuner-freq").textContent = "-- Hz";
+        $("tuner-cents").textContent = "-- cents";
+        $("cents-marker").style.left = "50%";
+        $("cents-marker").classList.remove("in-tune");
+      }
+
+      function renderTunerReading(freq) {
+        var info = Chords.freqToNoteInfo(freq);
+        if (!info) {
+          clearTunerReading();
+          return;
+        }
+        $("tuner-note").textContent = info.note + info.octave;
+        $("tuner-freq").textContent = freq.toFixed(1) + " Hz";
+        $("tuner-cents").textContent =
+          (info.cents > 0 ? "+" : "") + info.cents + " cents";
+        $("cents-marker").style.left = (info.cents + 50) + "%";
+        $("cents-marker").classList.toggle("in-tune", Math.abs(info.cents) <= 5);
+      }
+
+      function tunerLoop(now) {
+        if (!tuner.analyser || !tuner.audioCtx) return;
+        tuner.raf = requestAnimationFrame(tunerLoop);
+        if (now - tuner.lastVisualAt < 80) return;
+        tuner.lastVisualAt = now;
+        var buffer = new Float32Array(tuner.analyser.fftSize);
+        tuner.analyser.getFloatTimeDomainData(buffer);
+        var freq = Chords.detectPitch(buffer, tuner.audioCtx.sampleRate);
+        if (freq) {
+          tuner.lastValidAt = now;
+          tuner.frequencies.push(freq);
+          if (tuner.frequencies.length > 3) tuner.frequencies.shift();
+          var sorted = tuner.frequencies.slice().sort(function (a, b) { return a - b; });
+          renderTunerReading(sorted[Math.floor(sorted.length / 2)]);
+        } else if (tuner.lastValidAt && now - tuner.lastValidAt > 400) {
+          tuner.lastValidAt = 0;
+          clearTunerReading();
+        }
+      }
+
+      async function startTuner() {
+        if (tuner.stream || tuner.starting) return;
+        var status = $("tuner-status");
+        status.classList.remove("error");
+        tuner.starting = true;
+        try {
+          var AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !AudioContextClass) {
+            throw new Error("Microfone não suportado neste navegador.");
+          }
+          tuner.audioCtx = new AudioContextClass();
+          await tuner.audioCtx.resume();
+          tuner.stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: false,
+              noiseSuppression: false,
+              autoGainControl: false
+            }
+          });
+          if (activeTab !== "tuner") {
+            await stopTuner();
+            return;
+          }
+          var source = tuner.audioCtx.createMediaStreamSource(tuner.stream);
+          tuner.analyser = tuner.audioCtx.createAnalyser();
+          tuner.analyser.fftSize = 4096;
+          source.connect(tuner.analyser);
+          tuner.lastVisualAt = 0;
+          tuner.lastValidAt = 0;
+          clearTunerReading();
+          tuner.raf = requestAnimationFrame(tunerLoop);
+          $("tuner-toggle").textContent = "Parar afinador";
+          $("tuner-toggle").setAttribute("aria-pressed", "true");
+          status.textContent = "Ouvindo… toque uma corda por vez e deixe soar.";
+        } catch (error) {
+          await stopTuner();
+          status.textContent = "Não consegui acessar o microfone. Confira a permissão do navegador.";
+          status.classList.add("error");
+        } finally {
+          tuner.starting = false;
+        }
+      }
+
+      async function stopTuner() {
+        if (tuner.raf) cancelAnimationFrame(tuner.raf);
+        tuner.raf = null;
+        if (tuner.stream) {
+          tuner.stream.getTracks().forEach(function (track) { track.stop(); });
+        }
+        tuner.stream = null;
+        tuner.analyser = null;
+        if (tuner.audioCtx) {
+          try { await tuner.audioCtx.close(); } catch (error) { /* já fechado */ }
+        }
+        tuner.audioCtx = null;
+        tuner.lastValidAt = 0;
+        clearTunerReading();
+        $("tuner-toggle").textContent = "Ligar afinador";
+        $("tuner-toggle").setAttribute("aria-pressed", "false");
+        $("tuner-status").textContent = "Toque uma corda por vez e deixe soar.";
+      }
+
+      $("tuner-toggle").addEventListener("click", function () {
+        if (tuner.stream || tuner.starting) stopTuner();
+        else startTuner();
       });
 
       $("audio-file").addEventListener("change", function (event) {
